@@ -1,6 +1,14 @@
 <img src="data/icons/hicolor/scalable/apps/run.prev.svg" width="128" alt="The prev icon: a signed document with a beach photo on it">
 
-# prev
+# Prev Tabs
+
+Open several PDFs in one desktop window. Use the strip above the page or a left rail that expands on hover. A separate control opens and closes the current document's thumbnails.
+
+**[Download the macOS and Windows builds](https://github.com/yszhengys/prev/releases)** · [Installation and shortcuts](docs/Prev-Tabs.md) · [Desktop checks](https://github.com/yszhengys/prev/actions/workflows/desktop-tabs.yml)
+
+This is a community fork of [scrambletools/prev](https://github.com/scrambletools/prev). Tab development lives on [feature/pdf-tabs](https://github.com/yszhengys/prev/tree/feature/pdf-tabs). The upstream overview and installation instructions follow below.
+
+## Upstream prev
 
 A fast, open source document and image viewer for Linux, Windows and
 macOS, similar to macOS Preview. Built in Rust with [iced](https://iced.rs) and

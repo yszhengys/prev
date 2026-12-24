@@ -24,7 +24,9 @@ fn fixture(path: &Path) {
         pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", i + 1));
     }
     let offset = pdf.len();
-    pdf.push_str(&format!("{xref}trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{offset}\n%%EOF\n"));
+    pdf.push_str(&format!(
+        "{xref}trailer\n<< /Root 1 0 R /Size 5 >>\nstartxref\n{offset}\n%%EOF\n"
+    ));
     std::fs::write(path, pdf).unwrap();
 }
 
@@ -48,10 +50,9 @@ fn open(path: &Path) -> PdfWindow {
 }
 
 fn add(pdf: &mut PdfWindow, label: &str) -> Task<Message> {
-    pdf.update(Message::Viewer(PdfMessage::Editing(EditMessage::PasteText(
-        label.to_owned(),
-        None,
-    ))))
+    pdf.update(Message::Viewer(PdfMessage::Editing(
+        EditMessage::PasteText(label.to_owned(), None),
+    )))
 }
 
 fn finish(pdf: &mut PdfWindow) {

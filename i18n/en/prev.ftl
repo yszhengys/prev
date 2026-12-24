@@ -189,10 +189,10 @@ drag-file-image = Image
 # Asked when PDF files are dropped on a document's page. $name is a
 # file name; $count is 2 or more.
 drop-pdf-title = Add to This Document?
-drop-pdf-body = Add “{ $name }” to the end of this document, or open it in its own window?
-drop-pdfs-body = Add these { $count } PDFs to the end of this document, or open them in their own windows?
+drop-pdf-body = Add “{ $name }” to the end of this document, or open it in a new tab?
+drop-pdfs-body = Add these { $count } PDFs to the end of this document, or open them in new tabs?
 drop-pdf-add = Add to End
-drop-pdf-open = Open Separately
+drop-pdf-open = Open in Tabs
 
 ## PDF window
 
@@ -390,7 +390,7 @@ pages-export-stopped = exporting stopped
 ## Start window
 
 # Under the app name in a window with no file open.
-app-start-hint = Open or drop a PDF, image, SVG or Markdown file.
+app-start-hint = Open or drop PDFs here to read them in tabs.
 app-start-open = Open…
 # A window title in a development build; $title is the usual title.
 app-title-dev = { $title } (dev)
@@ -492,8 +492,8 @@ usage-help =
     Usage: prev [FILE]...
            prev --mcp
 
-    View and edit PDFs and images. Files open in windows of the running prev,
-    which starts if needed.
+    Open PDFs in tabs of a single window. Images and text use separate
+    windows. A running instance accepts files from subsequent launches.
 
     Options:
       -h, --help     Show this help
@@ -915,13 +915,13 @@ error-xmp-unsupported = keywords and descriptions can only be saved in JPEG, PNG
 format-camera-raw = Camera RAW
 
 ## The macOS menu bar, named as in macOS's own apps.
-menu-about = About prev
+menu-about = About Prev Tabs
 menu-settings = Settings…
 menu-services = Services
-menu-hide = Hide prev
+menu-hide = Hide Prev Tabs
 menu-hide-others = Hide Others
 menu-show-all = Show All
-menu-quit = Quit prev
+menu-quit = Quit Prev Tabs
 menu-file = File
 menu-open = Open…
 menu-close = Close Window

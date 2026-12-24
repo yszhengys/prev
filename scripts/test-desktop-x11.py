@@ -4,6 +4,7 @@ import base64
 from io import BytesIO
 import os
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -25,25 +26,31 @@ def x(*args):
 
 def move(xpos, ypos):
     x("mousemove", "--window", win, xpos, ypos)
-    time.sleep(0.55)
+    time.sleep(1.0)
 
 
 def click(xpos, ypos):
     move(xpos, ypos)
     x("click", 1)
-    time.sleep(0.65)
+    time.sleep(1.0)
 
 
 def key(keys):
     x("key", "--clearmodifiers", keys)
-    time.sleep(0.6)
+    time.sleep(1.15)
+
+
+def frame():
+    info = subprocess.check_output(["xwininfo", "-id", win], text=True)
+    left, top, width, height = [
+        int(re.search(label + r":\s*(-?\d+)", info)[1])
+        for label in ["Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"]
+    ]
+    return ImageGrab.grab((left, top, left + width, top + height), xdisplay=os.environ["DISPLAY"])
 
 
 def capture(label, log=True):
-    details = x("getwindowgeometry", "--shell", win)
-    rect = dict(line.split("=", 1) for line in details.splitlines() if "=" in line)
-    left, top, width, height = [int(rect[key]) for key in ["X", "Y", "WIDTH", "HEIGHT"]]
-    img = ImageGrab.grab((left, top, left + width, top + height), xdisplay=os.environ["DISPLAY"])
+    img = frame()
     img.save(out / (label + ".png"))
     if log:
         preview = img.copy()
@@ -83,7 +90,8 @@ def start(side):
     x("windowactivate", "--sync", win)
     move(700, 440)
     title("Mechanics.pdf")
-    time.sleep(2)
+    wait_for(lambda: color_count(frame().crop((260, 90, 870, 410)), 0) > 3000, "Page drawn")
+    time.sleep(3)
 
 
 def stop():
@@ -106,14 +114,18 @@ with tempfile.TemporaryDirectory() as tmp:
         key("ctrl+Tab")
         title("Analysis.pdf")
         key("ctrl+alt+2")
+        wait_for(lambda: color_count(frame().crop((0, 125, 254, 740)), 2) > 500, "Thumbnails rendered", 18)
+        time.sleep(2)
         thumbs = capture("thumbnails")
         assert color_count(thumbs.crop((0, 125, 270, 765)), 2) > 500
         key("ctrl+Tab")
         title("Algebra.pdf")
+        wait_for(lambda: color_count(frame().crop((270, 110, 800, 500)), 1) > 3000, "Algebra page rendered", 18)
         second = capture("second", False)
         assert color_count(second, 1) > 3000
         key("ctrl+shift+Tab")
         title("Analysis.pdf")
+        wait_for(lambda: color_count(frame().crop((0, 125, 254, 740)), 2) > 500, "Thumbnail state restored", 18)
         assert color_count(capture("restored", False).crop((0, 125, 270, 765)), 2) > 500
         key("ctrl+alt+2")
         key("ctrl+w")
@@ -123,19 +135,22 @@ with tempfile.TemporaryDirectory() as tmp:
         key("ctrl+w")
         title("Algebra.pdf")
         key("ctrl+w")
-        wait_for(lambda: not shown("Prev Tabs"), "Last tab returned to start")
+        wait_for(lambda: not shown(".pdf"), "Last tab returned to start")
         stop()
         start(True)
         collapsed = capture("left")
         move(22, 50)
+        wait_for(lambda: frame().crop((64, 100, 235, 600)).tobytes() != collapsed.crop((64, 100, 235, 600)).tobytes(), "Rail appeared", 8)
+        time.sleep(2)
         expanded = capture("expanded")
         assert expanded.crop((64, 100, 235, 600)).tobytes() != collapsed.crop((64, 100, 235, 600)).tobytes()
         assert expanded.crop((300, 140, 1070, 710)).tobytes() == collapsed.crop((300, 140, 1070, 710)).tobytes()
         move(640, 470)
+        time.sleep(2)
         restored = capture("retracted", False)
         assert restored.crop((65, 100, 250, 680)).tobytes() == collapsed.crop((65, 100, 250, 680)).tobytes()
         print("PASS hover and retract without reflow")
-        click(99, 23)
+        click(122, 26)
         capture("menu")
     except Exception:
         if "win" in globals() and process.poll() is None:

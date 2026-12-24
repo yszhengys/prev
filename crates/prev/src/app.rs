@@ -421,10 +421,12 @@ impl Prev {
     pub fn boot(paths: Vec<PathBuf>, omarchy_dir: Option<PathBuf>) -> (Self, Task<Message>) {
         let settings_path = settings::default_path();
         let legacy = settings::legacy_path();
+        let first_launch = settings_path.as_ref().is_some_and(|path| !path.exists())
+            && !legacy.as_ref().is_some_and(|path| path.exists());
         let loaded = settings_path
             .as_deref()
             .map(|path| Settings::load_or_create(path, legacy.as_deref()));
-        let (settings, settings_error) = match loaded {
+        let (mut settings, settings_error) = match loaded {
             Some(Ok(settings)) => (settings, None),
             Some(Err(error)) => (
                 Settings::default(),
@@ -432,6 +434,10 @@ impl Prev {
             ),
             None => (Settings::default(), None),
         };
+        if first_launch {
+            settings.language = "en".to_owned();
+            settings.animations = true;
+        }
         // Shortcuts the settings change, before the menu bar shows them.
         let key_problems = shortcuts::configure(&settings.keys);
         for problem in &key_problems {
@@ -474,6 +480,9 @@ impl Prev {
             model_form: assistant::ModelForm::default(),
             notices_seen: BTreeMap::new(),
         };
+        if first_launch && prev.settings_error.is_none() {
+            prev.save_settings();
+        }
         let models = prev.load_models();
         ui::component::set_floating_bars(prev.settings.auto_hide_toolbar);
         ui::shape::set_surface(prev.settings.corner_radius);
@@ -1821,6 +1830,9 @@ impl Prev {
 
     pub fn title(&self, id: window::Id) -> String {
         let id = self.active_id(id);
+        if self.windows.get(&id).is_some_and(|window| matches!(window.content, Content::Start)) {
+            return "Prev Tabs".to_owned();
+        }
         let title = self.base_title(id);
         if self.native_id(id) != id {
             return format!("{title} — Prev Tabs");
@@ -2569,7 +2581,7 @@ fn start_view(id: window::Id) -> Element<'static, Message> {
     let content = container(
         column![
             icon::filled(Icon::Draft, 64).style(style::primary_text),
-            ui::styled("prev", Type::DisplaySmall),
+            ui::styled("Prev Tabs", Type::DisplaySmall),
             ui::styled(prev::fl!("app-start-hint"), Type::BodyLarge)
                 .style(style::on_surface_variant),
             ui::with_icon(Kind::Filled, Icon::FolderOpen, prev::fl!("app-start-open"))
