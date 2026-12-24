@@ -70,24 +70,49 @@ jobs:
           codesign --force --sign - "$app"
           codesign --verify --deep --strict "$app"
           lipo "$app/Contents/MacOS/prev" -verify_arch arm64 x86_64
-      - name: Make and test the universal disk image
+      - name: Launch the signed app after a ZIP round trip
         run: |
           mkdir packages
           app="target/macos/Prev Tabs.app"
-          stage=$(mktemp -d)
-          ditto "$app" "$stage/Prev Tabs.app"
-          ln -s /Applications "$stage/Applications"
+          df -h "$PWD"
+          du -sh "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" packages/Prev-Tabs-macOS-universal.zip
+          unpacked=$(mktemp -d)
+          ditto -x -k packages/Prev-Tabs-macOS-universal.zip "$unpacked"
+          app="$unpacked/Prev Tabs.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/prev" -archs
+          lipo "$app/Contents/MacOS/prev" -verify_arch arm64 x86_64
+          "$app/Contents/MacOS/prev" --version
+          python3 scripts/test-desktop.py "$app/Contents/MacOS/prev"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prev-Tabs-macOS-archive
+          path: packages/*.zip
+          if-no-files-found: error
+      - name: Create a disk image with room for both architectures
+        run: |
+          app="target/macos/Prev Tabs.app"
+          volume=$(mktemp -d)
+          raw="$RUNNER_TEMP/prev-uncompressed.dmg"
           dmg=packages/Prev-Tabs-macOS-universal.dmg
-          hdiutil create -volname 'Prev Tabs' -srcfolder "$stage" -format UDZO "$dmg"
+          hdiutil create -size 512m -fs HFS+ -volname 'Prev Tabs' "$raw"
+          hdiutil attach -nobrowse -mountpoint "$volume" "$raw"
+          trap 'hdiutil detach "$volume"' EXIT
+          ditto "$app" "$volume/Prev Tabs.app"
+          ln -s /Applications "$volume/Applications"
+          hdiutil detach "$volume"
+          trap - EXIT
+          hdiutil convert "$raw" -format UDZO -o "$dmg"
           hdiutil verify "$dmg"
           volume=$(mktemp -d)
           hdiutil attach -nobrowse -readonly -mountpoint "$volume" "$dmg"
           trap 'hdiutil detach "$volume"' EXIT
-          app="$volume/Prev Tabs.app"
-          codesign --verify --deep --strict "$app"
-          lipo "$app/Contents/MacOS/prev" -verify_arch arm64 x86_64
-          "$app/Contents/MacOS/prev" --version
-          python3 scripts/test-desktop.py "$app/Contents/MacOS/prev"
+          mounted="$volume/Prev Tabs.app"
+          codesign --verify --deep --strict "$mounted"
+          lipo "$mounted/Contents/MacOS/prev" -verify_arch arm64 x86_64
+          cmp "$app/Contents/MacOS/prev" "$mounted/Contents/MacOS/prev"
+          "$mounted/Contents/MacOS/prev" --version
       - uses: actions/upload-artifact@v4
         with:
           name: Prev-Tabs-macOS-universal
