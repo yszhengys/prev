@@ -313,7 +313,10 @@ impl Prev {
                 self.save_settings();
                 #[cfg(target_os = "macos")]
                 prev::menu_macos::set_position(self.settings.pdf_tabs_left);
-                Some(reveal)
+                // Replacing the strip can remount the scrollables. Use the
+                // same document offsets as when returning to a hidden tab.
+                let restore = self.with_pdf(id, PdfWindow::resume_tab);
+                Some(Task::batch([restore, reveal]))
             }
             Action::Escape if tabs.menu || tabs.rail.open || tabs.pressed.is_some() => {
                 tabs.menu = false;

@@ -470,6 +470,16 @@ impl PdfWindow {
         }
     }
 
+    fn restore_canvas(id: &iced::widget::Id, viewer: &PdfViewer) -> Task<Message> {
+        operation::scroll_to(
+            id.clone(),
+            scrollable::AbsoluteOffset {
+                x: Some(viewer.view.x),
+                y: Some(viewer.view.y),
+            },
+        )
+    }
+
     /// Restore both scrollables when their widgets are mounted again.
     pub fn resume_tab(&mut self) -> Task<Message> {
         self.background = false;
@@ -477,13 +487,7 @@ impl PdfWindow {
             return Task::none();
         };
         viewer.set_background(false);
-        let scroll = operation::scroll_to(
-            self.canvas_id.clone(),
-            scrollable::AbsoluteOffset {
-                x: Some(viewer.view.x),
-                y: Some(viewer.view.y),
-            },
-        );
+        let scroll = Self::restore_canvas(&self.canvas_id, viewer);
         let list = operation::scroll_to(
             self.thumbnails_id.clone(),
             scrollable::AbsoluteOffset {
@@ -936,9 +940,14 @@ impl PdfWindow {
             }
             Message::Viewer(message) => self.viewer_update(message),
             Message::ShowSidebar(sidebar) => {
+                let restore = match &self.state {
+                    State::Ready(viewer) => Self::restore_canvas(&self.canvas_id, viewer),
+                    _ => Task::none(),
+                };
                 self.sidebar = sidebar;
                 self.thumbnails_view = (0.0, self.thumbnails_view.1);
                 Task::batch([
+                    restore,
                     self.thumbnails_for(0.0, 1000.0),
                     self.follow_thumbnail(),
                     self.load_notes(),
