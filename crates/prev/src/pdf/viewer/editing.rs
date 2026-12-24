@@ -1727,6 +1727,7 @@ impl PdfViewer {
     }
 
     fn send(&mut self, page: usize, edit: Edit, sent: Sent) -> Task<PdfMessage> {
+        self.pending_edits += 1;
         let receiver = self.handle.edit(page, edit);
         self.current(receiver, move |result| {
             let result = match result {

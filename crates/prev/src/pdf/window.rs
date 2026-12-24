@@ -105,6 +105,7 @@ pub enum Message {
     Unlocked(Result<Option<DocumentInfo>, String>),
     Viewer(PdfMessage),
     ShowSidebar(Option<Sidebar>),
+    TabView,
     ThumbnailsScrolled(Viewport),
     PageInputChanged(String),
     PageInputSubmitted,
@@ -254,6 +255,9 @@ pub struct PdfWindow {
     effects: Vec<Effect>,
     save_generation: u64,
     saved_generation: u64,
+    saving: Option<u64>,
+    background: bool,
+    tab_width: Option<f32>,
     original_kept: bool,
     markup_bar: bool,
     menu: Option<Menu>,
@@ -352,6 +356,9 @@ impl PdfWindow {
             effects: Vec::new(),
             save_generation: 0,
             saved_generation: 0,
+            saving: None,
+            background: false,
+            tab_width: None,
             original_kept: false,
             markup_bar: false,
             menu: None,
@@ -423,6 +430,104 @@ impl PdfWindow {
                 .any(|markup| !markup.annotations.is_empty()),
             _ => false,
         }
+    }
+
+    pub fn tab_page(&self) -> Option<(usize, usize)> {
+        match &self.state {
+            State::Ready(viewer) => Some((viewer.current + 1, viewer.page_count())),
+            _ => None,
+        }
+    }
+
+    pub fn tab_modal(&self) -> bool {
+        self.signature_dialog.is_some()
+            || self.redact_confirm
+            || self.export_dialog.is_some()
+            || self.dropped_pdfs.is_some()
+    }
+
+    pub fn set_tab_width(&mut self, width: f32) {
+        self.tab_width = Some(width);
+    }
+
+    fn overlay_sidebar(&self) -> bool {
+        self.tab_width.is_some_and(|width| width < self.sidebar_width.value + 440.0)
+    }
+
+    fn toggle_thumbnails(&self) -> Message {
+        Message::ShowSidebar((self.sidebar != Some(Sidebar::Thumbnails)).then_some(Sidebar::Thumbnails))
+    }
+
+    pub fn suspend_tab(&mut self) {
+        self.background = true;
+        self.menu = None;
+        self.overflow = None;
+        if let State::Ready(viewer) = &mut self.state {
+            viewer.set_background(true);
+        }
+    }
+
+    /// Restore both scrollables when their widgets are mounted again.
+    pub fn resume_tab(&mut self) -> Task<Message> {
+        self.background = false;
+        let State::Ready(viewer) = &mut self.state else {
+            return Task::none();
+        };
+        viewer.set_background(false);
+        let scroll = operation::scroll_to(
+            self.canvas_id.clone(),
+            scrollable::AbsoluteOffset {
+                x: Some(viewer.view.x),
+                y: Some(viewer.view.y),
+            },
+        );
+        let list = operation::scroll_to(
+            self.thumbnails_id.clone(),
+            scrollable::AbsoluteOffset {
+                x: None,
+                y: Some(self.thumbnails_view.0),
+            },
+        );
+        Task::batch([scroll, list, viewer.schedule().map(Message::Viewer)])
+    }
+
+    /// Commit a live text annotation or form field before checking the
+    /// worker queue. These updates can themselves enqueue new edits.
+    pub fn prepare_tab_close(&mut self) -> Task<Message> {
+        let State::Ready(viewer) = &self.state else {
+            return Task::none();
+        };
+        let text = viewer.edit.text.is_some();
+        let field = viewer.edit.field.is_some();
+        let mut tasks = Vec::new();
+        if text {
+            tasks.push(self.viewer_update(PdfMessage::Editing(EditMessage::CommitText)));
+        }
+        if field {
+            tasks.push(self.viewer_update(PdfMessage::Editing(EditMessage::CommitField)));
+        }
+        Task::batch(tasks)
+    }
+
+    pub fn pending_write(&self) -> bool {
+        self.saving.is_some()
+            || matches!(&self.state, State::Ready(viewer) if viewer.pending_edits > 0)
+    }
+
+    pub fn modified(&self) -> bool {
+        !self.image_mode && self.save_generation > self.saved_generation
+    }
+
+    pub fn write_failed(message: &Message) -> bool {
+        fn failed(event: &PdfMessage) -> bool {
+            match event {
+                PdfMessage::Fresh(_, inner) => failed(inner),
+                PdfMessage::Edited(_, Err(_)) | PdfMessage::Restructured(_, Err(_)) => true,
+                _ => false,
+            }
+        }
+        matches!(message, Message::Saved(_, Err(_)))
+            || matches!(message, Message::Viewer(event) if failed(event))
     }
 
     /// The sidebar tab shown, if the sidebar is open.
@@ -745,7 +850,7 @@ impl PdfWindow {
 
     /// Saves edits the autosave has not written yet, for a closing window.
     pub fn flush(&mut self) -> Option<Task<Message>> {
-        (!self.image_mode && self.save_generation > self.saved_generation).then(|| {
+        (self.modified() && !self.pending_write()).then(|| {
             let generation = self.save_generation;
             self.autosave(generation)
         })
@@ -754,12 +859,13 @@ impl PdfWindow {
     /// Writes the document with its edits in place, keeping the original
     /// as a version the first time.
     fn autosave(&mut self, generation: u64) -> Task<Message> {
-        if generation != self.save_generation {
+        if generation != self.save_generation || !self.modified() || self.saving.is_some() {
             return Task::none();
         }
         let State::Ready(viewer) = &self.state else {
             return Task::none();
         };
+        self.saving = Some(generation);
         let path = self.path.clone();
         let keep_original = !self.original_kept;
         let receiver = viewer.handle.save(Box::new(move |bytes| {
@@ -911,10 +1017,17 @@ impl PdfWindow {
                 Task::none()
             }
             Message::Saved(generation, result) => {
+                if self.saving != Some(generation) {
+                    return Task::none();
+                }
+                self.saving = None;
                 match result {
                     Ok(()) => {
                         self.original_kept = true;
                         self.saved_generation = self.saved_generation.max(generation);
+                        if self.modified() {
+                            return self.autosave(self.save_generation);
+                        }
                     }
                     Err(error) => self.notice = Some(crate::fl!("pdf-save-failed", error = error)),
                 }
@@ -990,7 +1103,14 @@ impl PdfWindow {
                 }
                 Task::none()
             }
-            Message::ThumbnailsReleased => self.thumbnails_released(),
+            Message::ThumbnailsReleased => {
+                let hide = self.overlay_sidebar() && self.thumbnail_drag.as_ref().is_some_and(|drag| !drag.dragging);
+                let task = self.thumbnails_released();
+                if hide {
+                    self.sidebar = None;
+                }
+                task
+            }
             Message::Export(message) => self.export_update(message),
             Message::ConfirmRedactions(show) => {
                 self.redact_confirm = show;
@@ -1002,6 +1122,7 @@ impl PdfWindow {
                 self.annotation_rendered(result, gap, page, id, moving)
             }
             Message::ToggleFloatingBars
+            | Message::TabView
             | Message::OpenSettings
             | Message::Open
             | Message::ToggleFullscreen
@@ -1036,6 +1157,9 @@ impl PdfWindow {
         }
         let outline = handle.outline();
         self.state = State::Ready(Box::new(PdfViewer::new(handle, info, render_pool())));
+        if self.background && let State::Ready(viewer) = &mut self.state {
+            viewer.set_background(true);
+        }
         let outline = Task::perform(outline, |result| {
             Message::OutlineLoaded(flatten(result).unwrap_or_default())
         });
@@ -1112,6 +1236,7 @@ impl PdfWindow {
         {
             return None;
         }
+        let dismiss_panel = self.sidebar.is_some() && self.overlay_sidebar() && !self.tab_modal();
         let State::Ready(viewer) = &mut self.state else {
             return None;
         };
@@ -1153,7 +1278,7 @@ impl PdfWindow {
             Action::ActualSize => self.viewer_update(PdfMessage::Zoom(Zoom::ActualSize)),
             Action::ZoomToFit => self.viewer_update(PdfMessage::Zoom(Zoom::FitPage)),
             Action::HideSidebar => self.update(Message::ShowSidebar(None)),
-            Action::Thumbnails => self.update(Message::ShowSidebar(Some(Sidebar::Thumbnails))),
+            Action::Thumbnails => self.update(self.toggle_thumbnails()),
             Action::Contents => self.update(Message::ShowSidebar(Some(Sidebar::Contents))),
             Action::BookmarksSidebar => self.update(Message::ShowSidebar(Some(Sidebar::Bookmarks))),
             Action::NotesSidebar => self.update(Message::ShowSidebar(Some(Sidebar::Notes))),
@@ -1191,6 +1316,9 @@ impl PdfWindow {
             Action::Print => self.update(Message::Print),
             Action::Slideshow => self.toggle_slideshow(),
             Action::Escape if self.slideshow.is_some() => self.toggle_slideshow(),
+            Action::Escape if dismiss_panel => {
+                self.update(Message::ShowSidebar(None))
+            }
             Action::Escape if self.signature_dialog.is_some() => {
                 self.update(Message::CancelSignature)
             }
@@ -1381,6 +1509,14 @@ impl PdfWindow {
     /// The window, with `side` in the place of a panel on the right: the
     /// window's whole height, beside the bars, as the inspector is.
     pub fn view_with<'a>(&'a self, side: Option<Element<'a, Message>>) -> Element<'a, Message> {
+        self.view_tabbed(side, None)
+    }
+
+    pub fn view_tabbed<'a>(
+        &'a self,
+        side: Option<Element<'a, Message>>,
+        mut strip: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let name = self
             .path
             .file_name()
@@ -1400,33 +1536,75 @@ impl PdfWindow {
                 self.canvas(viewer, Some(Color::BLACK))
             }
             State::Ready(viewer) => {
-                // Hidden parts leave an empty slot, so the canvas keeps its
-                // place in the widget tree, and with it the scroll position.
-                let (sidebar, handle): (Element<'_, Message>, Element<'_, Message>) =
-                    match self.sidebar {
-                        Some(sidebar) => (
-                            ui::enter::from_left(
-                                container(self.sidebar_view(viewer, sidebar))
-                                    .clip(true)
-                                    .width(self.sidebar_width.value)
-                                    .height(Fill)
-                                    .style(style::chrome),
-                            ),
-                            resize::handle(Message::SidebarResized).into(),
-                        ),
-                        None => (space().into(), space().into()),
-                    };
+                // The document always occupies the same slot, including
+                // when the sidebar floats above a narrow viewport.
+                let floating = self.overlay_sidebar() && self.sidebar.is_some();
+                let mut panel: Option<Element<'a, Message>> = self.sidebar.map(|sidebar| {
+                    ui::enter::from_left(
+                        container(self.sidebar_view(viewer, sidebar))
+                            .clip(true)
+                            .width(self.sidebar_width.value)
+                            .height(Fill)
+                            .style(style::chrome),
+                    )
+                });
                 let markup = self.markup_bar.then(|| self.markup_toolbar(viewer));
                 let (top, bottom) = (
                     component::floating_room(true),
                     component::floating_room(self.markup_bar),
                 );
-                // The panels keep their sides in every language.
-                let content = iced::widget::row![
+                let empty = || Element::from(space());
+                let sidebar = if floating { empty() } else { panel.take().unwrap_or_else(empty) };
+                let divider = if !floating && self.sidebar.is_some() {
+                    resize::handle(Message::SidebarResized).into()
+                } else {
+                    empty()
+                };
+                let handle = || -> Element<'a, Message> {
+                    if self.tab_width.is_none() {
+                        return empty();
+                    }
+                    let open = self.sidebar.is_some();
+                    let toggle = if open { Message::ShowSidebar(None) } else { self.toggle_thumbnails() };
+                    let grip = iced::widget::button(
+                        text(if open { "‹" } else { "›" }).size(18).align_x(Center).width(14)
+                    )
+                    .padding([9, 0])
+                    .style(|theme: &iced::Theme, status| {
+                        let p = theme.extended_palette();
+                        let pair = match status {
+                            iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => p.primary.weak,
+                            _ => p.background.weak,
+                        };
+                        iced::widget::button::Style {
+                            background: Some(pair.color.into()),
+                            text_color: pair.text,
+                            border: iced::border::rounded(7),
+                            ..Default::default()
+                        }
+                    })
+                    .on_press(toggle);
+                    let hint = if open { "Hide Sidebar" } else { "Show Thumbnails" };
+                    container(component::tip(grip, hint.to_owned())).center_y(Fill).into()
+                };
+                let base = iced::widget::row![
                     component::between_bars(sidebar, top, bottom),
-                    component::between_bars(handle, top, bottom),
-                    self.canvas(viewer, None)
-                ];
+                    component::between_bars(divider, top, bottom),
+                    iced::widget::stack![self.canvas(viewer, None), if floating { empty() } else { handle() }]
+                ].height(Fill);
+                let overlay: Element<'a, Message> = if let Some(panel) = panel {
+                    let close = mouse_area(space().width(Fill).height(Fill)).on_press(Message::ShowSidebar(None));
+                    iced::widget::stack![
+                        iced::widget::opaque(close),
+                        iced::widget::row![iced::widget::opaque(panel), handle()].height(Fill)
+                    ].into()
+                } else {
+                    empty()
+                };
+                let content = iced::widget::column![
+                    strip.take().unwrap_or_else(empty),
+                    iced::widget::stack![base, overlay]
+                ].height(Fill);
                 let bars = component::window_bars(
                     self.toolbar(viewer),
                     markup,
@@ -1445,6 +1623,11 @@ impl PdfWindow {
                 }
                 window.into()
             }
+        };
+        let body = if let Some(strip) = strip {
+            iced::widget::column![strip, body].height(Fill).into()
+        } else {
+            body
         };
         let body = container(body)
             .width(Fill)
@@ -1561,12 +1744,13 @@ impl PdfWindow {
             } else {
                 Icon::LeftPanelOpen
             },
-            crate::fl!("pdf-sidebar"),
-            self.sidebar.is_some(),
-            Message::ShowSidebar(match self.sidebar {
-                Some(_) => None,
-                None => Some(Sidebar::Thumbnails),
-            }),
+            if self.sidebar == Some(Sidebar::Thumbnails) {
+                "Hide Thumbnails".to_owned()
+            } else {
+                "Show Thumbnails".to_owned()
+            },
+            self.sidebar == Some(Sidebar::Thumbnails),
+            self.toggle_thumbnails(),
         );
         let page_label = viewer.page_label(viewer.current);
         let page_box = container(
@@ -1672,9 +1856,21 @@ impl PdfWindow {
         // Each slot: its content, its width, and when it moves into "More", lowest first.
         let mut slots: Vec<(Element<'a, Message>, f32, Option<u8>)> = vec![
             (
-                component::group([ui::open_file(Message::Open), sidebar_toggle]),
+                if self.tab_width.is_some() {
+                    component::group([
+                        sidebar_toggle,
+                        component::tip(
+                            ui::icon_button(Icon::KeyboardArrowDown)
+                                .size(button::Size::ExtraSmall)
+                                .on_press(Message::TabView),
+                            "View".to_owned(),
+                        ),
+                    ])
+                } else {
+                    component::group([ui::open_file(Message::Open), sidebar_toggle])
+                },
                 TOOL_WIDTH * 2.0 + 4.0 + DIVIDER_WIDTH + 8.0,
-                Some(10),
+                None,
             ),
             (
                 {

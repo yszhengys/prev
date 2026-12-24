@@ -217,6 +217,9 @@ pub struct PdfViewer {
     pub device_scale: f32,
     /// The page the view is anchored to, for single page modes and fits.
     pub current: usize,
+    /// A close request waits for the worker to acknowledge every mutation.
+    pub(crate) pending_edits: usize,
+    background: bool,
     displays: HashMap<usize, Arc<dyn PageDisplay>>,
     displays_requested: HashSet<usize>,
     pub previews: HashMap<usize, Handle>,
@@ -302,6 +305,8 @@ impl PdfViewer {
             view,
             device_scale: 1.0,
             current: 0,
+            pending_edits: 0,
+            background: false,
             displays: HashMap::new(),
             displays_requested: HashSet::new(),
             previews: HashMap::new(),
@@ -552,6 +557,7 @@ impl PdfViewer {
                 }
                 Task::none()
             }
+            PdfMessage::TileReady(..) if self.background => Task::none(),
             PdfMessage::TileReady(key, result) => {
                 if let Some((_, requested)) = self.tiles_in_flight.remove(&key) {
                     if self.tile_latencies.len() == LATENCY_SAMPLES {
@@ -670,7 +676,10 @@ impl PdfViewer {
                 }
                 Task::none()
             }
-            PdfMessage::Edited(sent, result) => self.edited(sent, result),
+            PdfMessage::Edited(sent, result) => {
+                self.pending_edits = self.pending_edits.saturating_sub(1);
+                self.edited(sent, result)
+            }
             PdfMessage::Editing(message) => self.editing(message),
             PdfMessage::SearchChanged(query) => self.start_search(query),
             PdfMessage::SearchEvent(generation, event) => {
@@ -680,8 +689,16 @@ impl PdfViewer {
             PdfMessage::NextMatch => self.step_match(1),
             PdfMessage::PreviousMatch => self.step_match(-1),
             PdfMessage::Fresh(epoch, message) if epoch == self.epoch => self.update(*message),
-            PdfMessage::Fresh(..) => Task::none(),
-            PdfMessage::Restructured(sent, result) => self.restructured(sent, result),
+            PdfMessage::Fresh(_, message) => {
+                if matches!(*message, PdfMessage::Edited(..)) {
+                    self.pending_edits = self.pending_edits.saturating_sub(1);
+                }
+                Task::none()
+            }
+            PdfMessage::Restructured(sent, result) => {
+                self.pending_edits = self.pending_edits.saturating_sub(1);
+                self.restructured(sent, result)
+            }
         }
     }
 
@@ -907,8 +924,27 @@ impl PdfViewer {
         self.go_to(target, None)
     }
 
+    /// Keep the document, previews and editing history alive without
+    /// retaining a full set of high-resolution tiles per hidden tab.
+    pub(crate) fn set_background(&mut self, background: bool) {
+        self.background = background;
+        if background {
+            for (_, (ticket, _)) in self.tiles_in_flight.drain() {
+                ticket.cancel();
+            }
+            self.tiles.clear();
+            self.tile_bytes = 0;
+            self.shift = false;
+            self.command = false;
+            self.panning = false;
+        }
+    }
+
     /// Renders what the view needs, cancels what it no longer needs.
     pub fn schedule(&mut self) -> Task<PdfMessage> {
+        if self.background {
+            return Task::none();
+        }
         let mut tasks = Vec::new();
         let visible = self.layout.visible_pages(&self.view);
         let mut wanted_pages: Vec<usize> = visible.clone();

@@ -63,7 +63,7 @@ pub struct ThumbnailDrag {
     /// Pointer height in the list where the press began, once known.
     start: Option<f32>,
     current: f32,
-    dragging: bool,
+    pub(super) dragging: bool,
     /// A plain press on a selected page selects only it on release,
     /// unless the press became a drag of the whole selection.
     select_on_release: Option<usize>,
@@ -303,7 +303,8 @@ impl PdfWindow {
     pub fn drops_on_pages(&self, x: f32) -> bool {
         self.sidebar == Some(super::Sidebar::Thumbnails)
             && matches!(self.state, State::Ready(_))
-            && x <= self.sidebar_width.value
+            && x >= self.thumbnails_bounds.get().x
+            && x <= self.thumbnails_bounds.get().x + self.sidebar_width.value
     }
 
     // Thumbnails.
