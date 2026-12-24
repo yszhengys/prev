@@ -451,11 +451,14 @@ impl PdfWindow {
     }
 
     fn overlay_sidebar(&self) -> bool {
-        self.tab_width.is_some_and(|width| width < self.sidebar_width.value + 440.0)
+        self.tab_width
+            .is_some_and(|width| width < self.sidebar_width.value + 440.0)
     }
 
     fn toggle_thumbnails(&self) -> Message {
-        Message::ShowSidebar((self.sidebar != Some(Sidebar::Thumbnails)).then_some(Sidebar::Thumbnails))
+        Message::ShowSidebar(
+            (self.sidebar != Some(Sidebar::Thumbnails)).then_some(Sidebar::Thumbnails),
+        )
     }
 
     pub fn suspend_tab(&mut self) {
@@ -1104,7 +1107,11 @@ impl PdfWindow {
                 Task::none()
             }
             Message::ThumbnailsReleased => {
-                let hide = self.overlay_sidebar() && self.thumbnail_drag.as_ref().is_some_and(|drag| !drag.dragging);
+                let hide = self.overlay_sidebar()
+                    && self
+                        .thumbnail_drag
+                        .as_ref()
+                        .is_some_and(|drag| !drag.dragging);
                 let task = self.thumbnails_released();
                 if hide {
                     self.sidebar = None;
@@ -1157,7 +1164,9 @@ impl PdfWindow {
         }
         let outline = handle.outline();
         self.state = State::Ready(Box::new(PdfViewer::new(handle, info, render_pool())));
-        if self.background && let State::Ready(viewer) = &mut self.state {
+        if self.background
+            && let State::Ready(viewer) = &mut self.state
+        {
             viewer.set_background(true);
         }
         let outline = Task::perform(outline, |result| {
@@ -1316,9 +1325,7 @@ impl PdfWindow {
             Action::Print => self.update(Message::Print),
             Action::Slideshow => self.toggle_slideshow(),
             Action::Escape if self.slideshow.is_some() => self.toggle_slideshow(),
-            Action::Escape if dismiss_panel => {
-                self.update(Message::ShowSidebar(None))
-            }
+            Action::Escape if dismiss_panel => self.update(Message::ShowSidebar(None)),
             Action::Escape if self.signature_dialog.is_some() => {
                 self.update(Message::CancelSignature)
             }
@@ -1554,7 +1561,11 @@ impl PdfWindow {
                     component::floating_room(self.markup_bar),
                 );
                 let empty = || Element::from(space());
-                let sidebar = if floating { empty() } else { panel.take().unwrap_or_else(empty) };
+                let sidebar = if floating {
+                    empty()
+                } else {
+                    panel.take().unwrap_or_else(empty)
+                };
                 let divider = if !floating && self.sidebar.is_some() {
                     resize::handle(Message::SidebarResized).into()
                 } else {
@@ -1565,15 +1576,23 @@ impl PdfWindow {
                         return empty();
                     }
                     let open = self.sidebar.is_some();
-                    let toggle = if open { Message::ShowSidebar(None) } else { self.toggle_thumbnails() };
+                    let toggle = if open {
+                        Message::ShowSidebar(None)
+                    } else {
+                        self.toggle_thumbnails()
+                    };
                     let grip = iced::widget::button(
-                        text(if open { "‹" } else { "›" }).size(18).align_x(Center).width(14)
+                        text(if open { "‹" } else { "›" })
+                            .size(18)
+                            .align_x(Center)
+                            .width(14),
                     )
                     .padding([9, 0])
                     .style(|theme: &iced::Theme, status| {
                         let p = theme.extended_palette();
                         let pair = match status {
-                            iced::widget::button::Status::Hovered | iced::widget::button::Status::Pressed => p.primary.weak,
+                            iced::widget::button::Status::Hovered
+                            | iced::widget::button::Status::Pressed => p.primary.weak,
                             _ => p.background.weak,
                         };
                         iced::widget::button::Style {
@@ -1584,27 +1603,40 @@ impl PdfWindow {
                         }
                     })
                     .on_press(toggle);
-                    let hint = if open { "Hide Sidebar" } else { "Show Thumbnails" };
-                    container(component::tip(grip, hint.to_owned())).center_y(Fill).into()
+                    let hint = if open {
+                        "Hide Sidebar"
+                    } else {
+                        "Show Thumbnails"
+                    };
+                    container(component::tip(grip, hint.to_owned()))
+                        .center_y(Fill)
+                        .into()
                 };
                 let base = iced::widget::row![
                     component::between_bars(sidebar, top, bottom),
                     component::between_bars(divider, top, bottom),
-                    iced::widget::stack![self.canvas(viewer, None), if floating { empty() } else { handle() }]
-                ].height(Fill);
+                    iced::widget::stack![
+                        self.canvas(viewer, None),
+                        if floating { empty() } else { handle() }
+                    ]
+                ]
+                .height(Fill);
                 let overlay: Element<'a, Message> = if let Some(panel) = panel {
-                    let close = mouse_area(space().width(Fill).height(Fill)).on_press(Message::ShowSidebar(None));
+                    let close = mouse_area(space().width(Fill).height(Fill))
+                        .on_press(Message::ShowSidebar(None));
                     iced::widget::stack![
                         iced::widget::opaque(close),
                         iced::widget::row![iced::widget::opaque(panel), handle()].height(Fill)
-                    ].into()
+                    ]
+                    .into()
                 } else {
                     empty()
                 };
                 let content = iced::widget::column![
                     strip.take().unwrap_or_else(empty),
                     iced::widget::stack![base, overlay]
-                ].height(Fill);
+                ]
+                .height(Fill);
                 let bars = component::window_bars(
                     self.toolbar(viewer),
                     markup,

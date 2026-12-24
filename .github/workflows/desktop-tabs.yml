@@ -44,6 +44,15 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build --locked -p prev
+      - name: Exercise tabbed reading on the desktop
+        timeout-minutes: 4
+        run: xvfb-run -a -s '-screen 0 1440x1050x24' dbus-run-session -- /usr/bin/python3 scripts/test-desktop-x11.py target/debug/prev
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Desktop-Screenshots
+          path: desktop-check/*.png
+          if-no-files-found: ignore
 
   macos:
     runs-on: macos-15
@@ -65,6 +74,7 @@ jobs:
           packaging/macos/bundle.sh --arch arm64 --dmg
           app="target/macos/Prev Tabs.app"
           codesign --verify --deep --strict "$app"
+          python3 scripts/test-desktop.py "$app/Contents/MacOS/prev"
           "$app/Contents/MacOS/prev" --version
           [ "$(lipo -archs "$app/Contents/MacOS/prev")" = arm64 ]
           hdiutil verify target/macos/*.dmg
@@ -123,6 +133,8 @@ jobs:
         run: |
           $version = Start-Process -FilePath (Resolve-Path dist/prev.exe) -ArgumentList '--version' -NoNewWindow -Wait -PassThru
           if ($version.ExitCode -ne 0) { throw "prev failed to start" }
+          python scripts/test-desktop.py dist/prev.exe
+          if ($LASTEXITCODE -ne 0) { throw "PDF startup check failed" }
           Copy-Item LICENSE dist/
           New-Item -ItemType Directory -Force packages | Out-Null
           Compress-Archive -Path dist/* -DestinationPath packages/Prev-Tabs-Windows-x64.zip

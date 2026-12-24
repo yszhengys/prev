@@ -736,7 +736,11 @@ impl Prev {
             icon: window_icon(),
             ..window::Settings::default()
         });
-        (id, Window::new(content, size), opened.map(Message::WindowOpened))
+        (
+            id,
+            Window::new(content, size),
+            opened.map(Message::WindowOpened),
+        )
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -893,7 +897,9 @@ impl Prev {
         // Document-scoped messages (including late replies) carry stable IDs.
         let message = match message {
             Message::WindowFocused(id) => Message::WindowFocused(self.active_id(id)),
-            Message::SurfaceKnown(id, surface) => Message::SurfaceKnown(self.active_id(id), surface),
+            Message::SurfaceKnown(id, surface) => {
+                Message::SurfaceKnown(self.active_id(id), surface)
+            }
             Message::PointerMoved(id, point) => Message::PointerMoved(self.active_id(id), point),
             Message::Pointer(id, inside) => Message::Pointer(self.active_id(id), inside),
             Message::FileDropped(id, path) => Message::FileDropped(self.active_id(id), path),
@@ -1202,7 +1208,9 @@ impl Prev {
                 self.drop_in(id, x, y, action, dropped, to_panel)
             }
             Message::CloseRequested(id) => {
-                if self.tabs.as_ref().is_some_and(|tabs| tabs.host == id) || self.native_id(id) != id {
+                if self.tabs.as_ref().is_some_and(|tabs| tabs.host == id)
+                    || self.native_id(id) != id
+                {
                     return self.close_pdf(id, false);
                 }
                 if self
@@ -1387,7 +1395,8 @@ impl Prev {
                     Ok(paths) => self.open_paths_if_any(paths),
                     Err(error) => {
                         if let Some(window) = self.windows.get_mut(&id) {
-                            window.notice = Some(prev::fl!("app-file-dialog-failed", error = error));
+                            window.notice =
+                                Some(prev::fl!("app-file-dialog-failed", error = error));
                         }
                         Task::none()
                     }
@@ -1545,12 +1554,19 @@ impl Prev {
             Content::Document(Document { pdf: Some(pdf), .. }) => Some(pdf),
             _ => None,
         };
-        let over_tabs = |x: f32, y: f32| self.tabs.as_ref().is_some_and(|tabs| tabs.contains_drop(id, x, y));
+        let over_tabs = |x: f32, y: f32| {
+            self.tabs
+                .as_ref()
+                .is_some_and(|tabs| tabs.contains_drop(id, x, y))
+        };
         match event {
             DragEvent::Entered { accepted, x, y, .. } => {
                 window.drag_hover = accepted;
                 if let Some(pdf) = pdf {
-                    pdf.drag_over((accepted && !over_tabs(x as f32, y as f32)).then_some((x as f32, y as f32)));
+                    pdf.drag_over(
+                        (accepted && !over_tabs(x as f32, y as f32))
+                            .then_some((x as f32, y as f32)),
+                    );
                 }
             }
             DragEvent::Left { .. } => {
@@ -1578,7 +1594,11 @@ impl Prev {
                 // canvas_bounds and thumbnails_bounds are absolute probes.
                 // Snapshot a strip drop before the floating rail retracts.
                 let (x, y) = (x as f32, y as f32);
-                let x = if over_tabs(x, y) { f32::NEG_INFINITY } else { x };
+                let x = if over_tabs(x, y) {
+                    f32::NEG_INFINITY
+                } else {
+                    x
+                };
                 let to_panel = self.control || prev::dnd::control_held();
                 // Pictures joining an image window's images need files.
                 let as_file = match &window.content {
@@ -1690,8 +1710,19 @@ impl Prev {
         {
             return self.update(Message::CloseSettings(id));
         }
-        if matches!(action, Action::OpenTab | Action::CloseHost | Action::NextTab | Action::PreviousTab | Action::TabsTop | Action::TabsLeft | Action::Thumbnails | Action::HideSidebar)
-            && (self.windows.get(&id).is_some_and(|window| window.settings_open || window.pdf().is_some_and(PdfWindow::tab_modal)) || self.agent_prompt(id).is_some())
+        if matches!(
+            action,
+            Action::OpenTab
+                | Action::CloseHost
+                | Action::NextTab
+                | Action::PreviousTab
+                | Action::TabsTop
+                | Action::TabsLeft
+                | Action::Thumbnails
+                | Action::HideSidebar
+        ) && (self.windows.get(&id).is_some_and(|window| {
+            window.settings_open || window.pdf().is_some_and(PdfWindow::tab_modal)
+        }) || self.agent_prompt(id).is_some())
         {
             return Task::none();
         }
@@ -1864,7 +1895,13 @@ impl Prev {
                     Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)),
                     _,
                 ) => Some(Message::MouseReleased(id)),
-                (Event::Touch(iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. }), _) => Some(Message::MouseReleased(id)),
+                (
+                    Event::Touch(
+                        iced::touch::Event::FingerLifted { .. }
+                        | iced::touch::Event::FingerLost { .. },
+                    ),
+                    _,
+                ) => Some(Message::MouseReleased(id)),
                 (Event::Mouse(iced::mouse::Event::CursorEntered), _) => {
                     Some(Message::Pointer(id, true))
                 }

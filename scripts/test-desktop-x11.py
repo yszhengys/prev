@@ -1,0 +1,144 @@
+"""Exercise the real window, widgets, shortcuts and PDF renderer under X11."""
+
+import base64
+from io import BytesIO
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import time
+
+from PIL import ImageGrab
+
+helpers = runpy.run_path(str(Path(__file__).with_name("test-desktop.py")))
+wait_for = helpers["wait_for"]
+exe = Path(sys.argv[1]).resolve()
+out = Path("desktop-check")
+out.mkdir(exist_ok=True)
+
+
+def x(*args):
+    return subprocess.run(["xdotool", *map(str, args)], capture_output=True, text=True).stdout.strip()
+
+
+def move(xpos, ypos):
+    x("mousemove", "--window", win, xpos, ypos)
+    time.sleep(0.55)
+
+
+def click(xpos, ypos):
+    move(xpos, ypos)
+    x("click", 1)
+    time.sleep(0.65)
+
+
+def key(keys):
+    x("key", "--clearmodifiers", keys)
+    time.sleep(0.6)
+
+
+def capture(label, log=True):
+    details = x("getwindowgeometry", "--shell", win)
+    rect = dict(line.split("=", 1) for line in details.splitlines() if "=" in line)
+    left, top, width, height = [int(rect[key]) for key in ["X", "Y", "WIDTH", "HEIGHT"]]
+    img = ImageGrab.grab((left, top, left + width, top + height), xdisplay=os.environ["DISPLAY"])
+    img.save(out / (label + ".png"))
+    if log:
+        preview = img.copy()
+        preview.thumbnail((790, 570))
+        buf = BytesIO()
+        preview.save(buf, "JPEG", quality=83)
+        enc = base64.b64encode(buf.getvalue()).decode()
+        for i in range(0, len(enc), 3000):
+            print(f"SCREEN-{label} " + enc[i:i + 3000], flush=True)
+    return img
+
+
+def shown(name):
+    assert process.poll() is None, "Viewer stopped unexpectedly"
+    return name in x("getwindowname", win)
+
+
+def title(name):
+    wait_for(lambda: shown(name), f"Selected {name}", 8)
+
+
+def color_count(image, i):
+    return sum(c[i] > 120 and c[i] - max(c[(i + 1) % 3], c[(i + 2) % 3]) > 48
+               for c in image.convert("RGB").getdata())
+
+
+def start(side):
+    global process, win
+    config.write_text(f'language = "en"\npdf-tabs-left = {str(side).lower()}\nanimations = true\n')
+    process = subprocess.Popen([exe, *files])
+    win = wait_for(lambda: x("search", "--onlyvisible", "--name", "Prev Tabs"), "Window created")
+    assert len(win.splitlines()) == 1, "Multiple PDF windows"
+    x("windowactivate", "--sync", win)
+    move(700, 440)
+    title("Mechanics.pdf")
+    time.sleep(2)
+
+
+def stop():
+    if process.poll() is None:
+        process.terminate()
+        process.wait(timeout=15)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    folder = Path(tmp)
+    files = helpers["fixtures"](folder)
+    config = folder / "prev-dev.toml"
+    os.environ.update(XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp, XDG_RUNTIME_DIR=tmp, ICED_BACKEND="tiny-skia")
+    manager = subprocess.Popen(["openbox"])
+    time.sleep(1)
+    try:
+        start(False)
+        first = capture("top")
+        assert color_count(first, 0) > 3000, "Mechanics page not rendered"
+        key("ctrl+Tab")
+        title("Analysis.pdf")
+        key("ctrl+alt+2")
+        thumbs = capture("thumbnails")
+        assert color_count(thumbs.crop((0, 125, 270, 765)), 2) > 500
+        key("ctrl+Tab")
+        title("Algebra.pdf")
+        second = capture("second", False)
+        assert color_count(second, 1) > 3000
+        key("ctrl+shift+Tab")
+        title("Analysis.pdf")
+        assert color_count(capture("restored", False).crop((0, 125, 270, 765)), 2) > 500
+        key("ctrl+alt+2")
+        key("ctrl+w")
+        title("Algebra.pdf")
+        subprocess.run([exe, files[2]], check=True, timeout=15)
+        title("Mechanics.pdf")
+        key("ctrl+w")
+        title("Algebra.pdf")
+        key("ctrl+w")
+        wait_for(lambda: not shown("Prev Tabs"), "Last tab returned to start")
+        stop()
+        start(True)
+        collapsed = capture("left")
+        move(22, 50)
+        expanded = capture("expanded")
+        assert expanded.crop((64, 100, 235, 600)).tobytes() != collapsed.crop((64, 100, 235, 600)).tobytes()
+        assert expanded.crop((300, 140, 1070, 710)).tobytes() == collapsed.crop((300, 140, 1070, 710)).tobytes()
+        move(640, 470)
+        restored = capture("retracted", False)
+        assert restored.crop((65, 100, 250, 680)).tobytes() == collapsed.crop((65, 100, 250, 680)).tobytes()
+        print("PASS hover and retract without reflow")
+        click(99, 23)
+        capture("menu")
+    except Exception:
+        if "win" in globals() and process.poll() is None:
+            capture("failed")
+        raise
+    finally:
+        if "process" in globals():
+            stop()
+        manager.terminate()
+        manager.wait(timeout=10)

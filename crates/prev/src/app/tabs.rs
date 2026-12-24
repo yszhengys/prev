@@ -54,13 +54,19 @@ impl Rail {
     }
 
     fn advance(&mut self, now: Instant, hold: bool, animate: bool) {
-        if let Some((time, open)) = self.pending && now >= time && (open || !hold) {
+        if let Some((time, open)) = self.pending
+            && now >= time
+            && (open || !hold)
+        {
             self.pending = None;
             self.open = open;
             self.tick = Some(now);
         }
         let target = f32::from(u8::from(self.open));
-        let dt = self.tick.replace(now).map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
+        let dt = self
+            .tick
+            .replace(now)
+            .map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f32());
         let step = if animate { dt / SLIDE } else { 1.0 };
         self.progress += (target - self.progress).clamp(-step, step);
     }
@@ -131,22 +137,36 @@ impl Tabs {
 
     fn cycle(&self, back: bool) -> window::Id {
         let n = self.order.len();
-        let i = self.order.iter().position(|id| *id == self.active).unwrap_or_default();
+        let i = self
+            .order
+            .iter()
+            .position(|id| *id == self.active)
+            .unwrap_or_default();
         self.order[(i + if back { n - 1 } else { 1 }) % n]
     }
 
     fn adjacent(&self, id: window::Id) -> Option<window::Id> {
         let i = self.order.iter().position(|other| *other == id)?;
-        self.order.get(i + 1).or_else(|| i.checked_sub(1).and_then(|j| self.order.get(j))).copied()
+        self.order
+            .get(i + 1)
+            .or_else(|| i.checked_sub(1).and_then(|j| self.order.get(j)))
+            .copied()
     }
 
     fn reveal(&self, left: bool) -> Task<Message> {
-        let i = self.order.iter().position(|id| *id == self.active).unwrap_or_default();
+        let i = self
+            .order
+            .iter()
+            .position(|id| *id == self.active)
+            .unwrap_or_default();
         let t = i as f32 / self.order.len().saturating_sub(1).max(1) as f32;
-        operation::snap_to(self.strip.clone(), operation::RelativeOffset {
-            x: Some(if left { 0.0 } else { t }),
-            y: Some(if left { t } else { 0.0 }),
-        })
+        operation::snap_to(
+            self.strip.clone(),
+            operation::RelativeOffset {
+                x: Some(if left { 0.0 } else { t }),
+                y: Some(if left { t } else { 0.0 }),
+            },
+        )
     }
 
     fn reorder(&mut self, from: window::Id, to: window::Id) {
@@ -167,7 +187,7 @@ impl Tabs {
 }
 
 impl Window {
-    fn pdf(&self) -> Option<&PdfWindow> {
+    pub(super) fn pdf(&self) -> Option<&PdfWindow> {
         match &self.content {
             Content::Document(document) => document.pdf.as_deref(),
             Content::Start => None,
@@ -177,11 +197,17 @@ impl Window {
 
 impl Prev {
     pub(super) fn native_id(&self, id: window::Id) -> window::Id {
-        self.tabs.as_ref().filter(|tabs| tabs.order.contains(&id)).map_or(id, |tabs| tabs.host)
+        self.tabs
+            .as_ref()
+            .filter(|tabs| tabs.order.contains(&id))
+            .map_or(id, |tabs| tabs.host)
     }
 
     pub(super) fn active_id(&self, id: window::Id) -> window::Id {
-        self.tabs.as_ref().filter(|tabs| tabs.host == id).map_or(id, |tabs| tabs.active)
+        self.tabs
+            .as_ref()
+            .filter(|tabs| tabs.host == id)
+            .map_or(id, |tabs| tabs.active)
     }
 
     pub(super) fn open_pdf_tab(&mut self, content: Content) -> (window::Id, Task<Message>) {
@@ -205,7 +231,12 @@ impl Prev {
 
     pub(super) fn update_tab_width(&mut self, id: window::Id) {
         if let Some(window) = self.windows.get(&id) {
-            let width = window.size.width - if self.settings.pdf_tabs_left { RAIL } else { 0.0 };
+            let width = window.size.width
+                - if self.settings.pdf_tabs_left {
+                    RAIL
+                } else {
+                    0.0
+                };
             if let Some(pdf) = self.pdf_mut(id) {
                 pdf.set_tab_width(width.max(1.0));
             }
@@ -216,7 +247,10 @@ impl Prev {
         if let Some(tabs) = self.tabs.as_mut().filter(|tabs| tabs.order.contains(&id)) {
             tabs.cancel_close(id);
         }
-        Task::batch([self.select_tab(id), tools::bring_forward(self.native_id(id))])
+        Task::batch([
+            self.select_tab(id),
+            tools::bring_forward(self.native_id(id)),
+        ])
     }
 
     fn select_tab(&mut self, id: window::Id) -> Task<Message> {
@@ -292,7 +326,9 @@ impl Prev {
     }
 
     pub(super) fn tab_event(&mut self, event: Event) -> Task<Message> {
-        let Some(tabs) = &mut self.tabs else { return Task::none() };
+        let Some(tabs) = &mut self.tabs else {
+            return Task::none();
+        };
         let id = tabs.active;
         match event {
             Event::Press(target) => {
@@ -326,7 +362,9 @@ impl Prev {
     pub(super) fn finish_tab_drag(&mut self, id: window::Id) -> Option<Task<Message>> {
         let tabs = self.tabs.as_mut().filter(|tabs| tabs.active == id)?;
         let from = tabs.pressed.take()?;
-        let Some(to) = tabs.hover else { return Some(Task::none()) };
+        let Some(to) = tabs.hover else {
+            return Some(Task::none());
+        };
         if tabs.moved {
             tabs.reorder(from, to);
             return Some(tabs.reveal(self.settings.pdf_tabs_left));
@@ -337,7 +375,9 @@ impl Prev {
     /// A close request never discards a live PDF. Keep its identity and
     /// writable handle until both the edit queue and save queue are empty.
     pub(super) fn close_pdf(&mut self, id: window::Id, quit: bool) -> Task<Message> {
-        let Some(tabs) = &mut self.tabs else { return Task::none() };
+        let Some(tabs) = &mut self.tabs else {
+            return Task::none();
+        };
         let ids = if tabs.host == id {
             tabs.close_host = true;
             tabs.quit |= quit;
@@ -351,7 +391,10 @@ impl Prev {
         let mut tasks = Vec::new();
         for id in ids {
             if let Some(pdf) = self.pdf_mut(id) {
-                tasks.push(pdf.prepare_tab_close().map(move |msg| Message::Pdf(id, msg)));
+                tasks.push(
+                    pdf.prepare_tab_close()
+                        .map(move |msg| Message::Pdf(id, msg)),
+                );
             }
             tasks.push(self.continue_close(id, false));
         }
@@ -366,7 +409,9 @@ impl Prev {
             tabs.cancel_close(id);
             return self.focus_document(id);
         }
-        let Some(pdf) = self.pdf_mut(id) else { return Task::none() };
+        let Some(pdf) = self.pdf_mut(id) else {
+            return Task::none();
+        };
         if pdf.pending_write() {
             return Task::none();
         }
@@ -374,7 +419,9 @@ impl Prev {
             return save.map(move |msg| Message::Pdf(id, msg));
         }
         let tabs = self.tabs.as_ref().expect("closing tab");
-        let select = if tabs.active == id && let Some(next) = tabs.adjacent(id) {
+        let select = if tabs.active == id
+            && let Some(next) = tabs.adjacent(id)
+        {
             self.select_tab(next)
         } else {
             Task::none()
