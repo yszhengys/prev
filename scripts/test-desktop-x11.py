@@ -84,6 +84,16 @@ def page_bounds(img):
     return ImageChops.subtract(red, green).point(lambda c: 255 if c > 85 else 0).getbbox()
 
 
+def analysis_marker():
+    # The lower rectangle is unique on each page. On page eight at 100%
+    # it measures 260 by 32 PDF points, or about 347 by 43 screen pixels.
+    _, green, blue = frame().crop((80, 318, 1040, 752)).convert("RGB").split()
+    bounds = ImageChops.subtract(blue, green).point(lambda c: 255 if c > 55 else 0).getbbox()
+    if bounds and abs(bounds[2] - bounds[0] - 347) < 5 and abs(bounds[3] - bounds[1] - 43) < 4:
+        return bounds
+    return None
+
+
 def start(side):
     global process, win
     config.write_text(f'language = "en"\npdf-tabs-left = {str(side).lower()}\nanimations = true\n')
@@ -133,7 +143,8 @@ with tempfile.TemporaryDirectory() as tmp:
         key("ctrl+shift+Tab")
         title("Analysis.pdf")
         wait_for(lambda: color_count(frame().crop((0, 125, 254, 740)), 2) > 500, "Thumbnail state restored", 18)
-        assert color_count(capture("restored", False).crop((0, 125, 270, 765)), 2) > 500
+        move(650, 430)
+        assert color_count(capture("restored").crop((0, 125, 270, 765)), 2) > 500
         click(277, thumbs.height // 2 + 48)
         wait_for(lambda: color_count(frame().crop((28, 145, 62, 690)), 2) < 150, "Edge collapsed thumbnails", 12)
         click(7, thumbs.height // 2 + 48)
@@ -178,6 +189,59 @@ with tempfile.TemporaryDirectory() as tmp:
         move(650, 420)
         wait_for(lambda: color_count(frame().crop((350, 100, 900, 410)), 2) > 3000,
                  "Mouse selection displayed the other PDF", 15)
+        key("ctrl+0")
+        key("ctrl+alt+g")
+        key("8")
+        key("Return")
+        anchor = wait_for(analysis_marker, "Page eight at actual size", 14)
+        capture("page-eight")
+        key("ctrl+Tab")
+        title("Algebra.pdf")
+        wait_for(lambda: color_count(frame().crop((300, 100, 900, 410)), 1) > 3000, "Second page visible", 12)
+        key("ctrl+shift+Tab")
+        title("Analysis.pdf")
+        match = wait_for(analysis_marker, "Restored page eight and zoom", 14)
+        assert all(abs(a - b) <= 2 for a, b in zip(anchor, match))
+        click(122, 26)
+        click(110, 166)
+        move(640, 395)
+        wait_for(analysis_marker, "View menu moved tabs to top without losing the page", 12)
+        capture("position-top")
+        click(292, 73)
+        title("Algebra.pdf")
+        click(86, 73)
+        title("Analysis.pdf")
+        x("mousedown", 1)
+        move(308, 73)
+        move(535, 73)
+        x("mouseup", 1)
+        time.sleep(1.5)
+        capture("reordered")
+        key("ctrl+Tab")
+        title("Algebra.pdf")
+        key("ctrl+shift+Tab")
+        title("Analysis.pdf")
+        click(68, 26)
+        click(100, 200)
+        move(635, 480)
+        wait_for(lambda: "pdf-tabs-left = true" in config.read_text(), "Saved Left preference", 10)
+        wait_for(analysis_marker, "Returned to left tabs with zoom intact", 14)
+        move(26, 125)
+        time.sleep(2)
+        capture("rail-reading")
+        move(650, 380)
+        x("windowsize", "--sync", win, 650, 715)
+        time.sleep(2)
+        click(82, 26)
+        move(550, 380)
+        panel = (74, 130, 260, 690)
+        wait_for(lambda: color_count(frame().crop(panel), 2) > 400, "Narrow overlay shown", 12)
+        capture("narrow")
+        key("Escape")
+        time.sleep(1)
+        capture("narrow-closed")
+        assert process.poll() is None
+        print("PASS tab layout, navigation and drag checks")
     except Exception:
         if "win" in globals() and process.poll() is None:
             capture("failed")
