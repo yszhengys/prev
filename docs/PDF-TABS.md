@@ -21,7 +21,14 @@ Open a book, an exercise sheet and a solution set in one window. Move between th
 
 Use a single compact toolbar in the style of macOS Preview. Place a sidebar icon with a small chevron beside the window controls, followed by the document title and a quiet page count. Group navigation, zoom, bookmark and search controls on the trailing side. Use monochrome icons, system colors, restrained selection highlights and a neutral background around the white page.
 
-The sidebar button opens **View**. Put **Thumbnails** and **Tab Position** in this popover. Mirror the two checked position choices in the native View menu and on right-clicking the tab bar. Keep position controls out of the permanent toolbar. Thumbnails navigate pages within the current document. File tabs switch documents. Keep both available independently.
+Split the control next to the window buttons into two targets. The sidebar icon toggles page thumbnails in a single click. The small down chevron opens **View**, which retains the **Thumbnails** and **Tab Position** options. Mirror the checked position choices in the native View menu and on right-clicking the tab bar. Keep position controls out of the permanent toolbar.
+
+### Page thumbnails
+
+- Put a small inward chevron halfway down the thumbnail divider. When the pane closes, leave the reverse chevron at the left edge of the reading area so it can be reopened without visiting the toolbar.
+- Keep thumbnail visibility separate from the document rail. Each open PDF remembers its own preference. Keep the page mounted when toggling and preserve its reading anchor, page number and zoom. Bring the current thumbnail into view on reopening.
+- Keep both controls, their accessible names and the View checkmark synchronized. Disable the toolbar toggle and hide the edge control when no PDF is open.
+- On a narrow screen, show thumbnails over the document. Selecting a page, tapping the document or pressing Escape closes the overlay. Keyboard commands must leave text entry and modal dialogs alone.
 
 ### Left tabs
 
@@ -40,6 +47,8 @@ Place the horizontal strip below the unified toolbar. Keep the active tab visibl
 | Action | macOS | Windows |
 | --- | --- | --- |
 | Open PDFs | Command+O or Command+T | Ctrl+O or Ctrl+T |
+| Toggle page thumbnails | Command+Option+2 | Ctrl+Alt+2 |
+| Hide the document sidebar | Command+Option+1 | Ctrl+Alt+1 |
 | Next or previous tab | Control+Tab or Control+Shift+Tab | Ctrl+Tab or Ctrl+Shift+Tab |
 | Close active tab | Command+W | Ctrl+W |
 | Close the window | Command+Shift+W | Ctrl+Shift+W |
@@ -55,6 +64,8 @@ Keep plain Tab and Shift+Tab for focus traversal. Preserve the existing fit shor
 5. **Integrate and package.** Add a backward-compatible layout preference in [settings.rs](../crates/prev-store/src/settings.rs). Wire [shortcuts](../crates/prev/src/shortcuts.rs) and the [Mac menus](../crates/prev/src/menu_macos.rs). Keep new source, documentation and default UI strings in English. Retain the existing localization infrastructure.
 
 ## Acceptance checks
+
+- [ ] Hide thumbnails with the toolbar icon and reopen them using the divider. Repeat in both tab layouts and on a narrow screen. Confirm the document, page, scroll anchor and zoom stay unchanged. Verify independent state across files and confirm that the small down chevron opens View without toggling thumbnails.
 
 - [ ] Hover over the collapsed rail and move across the expanded rows, then return to the page. Verify that the filename and close button appear, the panel retracts and page bounds, scroll, zoom and selection stay fixed.
 - [ ] Verify that brief crossings do not open the panel and brief exits do not close it. Check keyboard focus, drag outside the panel, touch dismissal, reduced motion and Escape.

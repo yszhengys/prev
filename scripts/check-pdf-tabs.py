@@ -94,6 +94,91 @@ def check_desktop(browser):
     page.close()
 
 
+def check_thumbnail_controls(browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 850})
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(STUDY)
+    rail = page.locator("#strip")
+    toggle = page.locator("#thumbToggle")
+    edge = page.locator("#thumbEdge")
+    pane = page.locator("#pages")
+    viewport = page.locator("#viewport")
+    page.locator("#next").click()
+    page.locator("#more").click()
+    page.mouse.move(770, 445)
+    page.mouse.wheel(0, 245)
+    page.wait_for_function("document.querySelector('#viewport').scrollTop > 0")
+
+    def reading_anchor():
+        return page.evaluate("""() => {
+            const page = document.querySelector('#paper').getBoundingClientRect()
+            const view = document.querySelector('#viewport').getBoundingClientRect()
+            return (view.top - page.top) / page.width
+        }""")
+
+    def check_controls(opened):
+        state = "true" if opened else "false"
+        expect(toggle).to_have_attribute("aria-expanded", state)
+        expect(edge).to_have_attribute("aria-expanded", state)
+        expect(page.locator("#thumbnails")).to_have_attribute("aria-pressed", state)
+        expect(page.locator("#options")).to_be_hidden()
+        if opened:
+            expect(pane).to_be_visible()
+            expect(pane.locator("[aria-current=true]")).to_have_attribute("aria-label", "Page 2")
+        else:
+            expect(pane).to_be_hidden()
+        assert abs(edge.bounding_box()["x"] - viewport.bounding_box()["x"]) < 1
+        assert abs(reading_anchor() - anchor) < 0.002
+        expect(page.locator("#scale")).to_have_text("125%")
+        expect(page.locator("#counter")).to_have_text("Page 2 of 3")
+
+    anchor = reading_anchor()
+    check_controls(True)
+    original_width = viewport.bounding_box()["width"]
+    toggle.click()
+    check_controls(False)
+    assert viewport.bounding_box()["width"] > original_width + 100
+    expect(rail).to_have_css("width", "54px")
+    page.screenshot(path=SHOTS / "thumbnails-hidden.png")
+    edge.click()
+    check_controls(True)
+    page.keyboard.press("Control+Alt+2")
+    check_controls(False)
+    page.keyboard.press("Meta+Alt+2")
+    check_controls(True)
+    page.locator("#view").click()
+    expect(pane).to_be_visible()
+    page.locator("#top").click()
+    check_controls(True)
+    edge.click()
+    check_controls(False)
+    page.locator("#f1").click()
+    expect(pane).to_be_hidden()
+    toggle.click()
+    expect(pane).to_be_visible()
+    page.locator("#f0").click()
+    check_controls(False)
+    page.locator("#view").click()
+    page.locator("#thumbnails").click()
+    check_controls(True)
+    expect(toggle).to_be_focused()
+    page.set_viewport_size({"width": 860, "height": 570})
+    viewport.evaluate("element => element.scrollTop = 170")
+    anchor = reading_anchor()
+    toggle.click()
+    check_controls(False)
+    toggle.click()
+    check_controls(True)
+    for file_id in [0, 1, 2]:
+        page.locator("#f" + str(file_id)).locator("..").locator(".closeTab").click()
+    expect(toggle).to_be_disabled()
+    expect(edge).to_be_hidden()
+    assert not errors, errors
+    print("Thumbnail toolbar, edge, shortcuts, menu and per-file anchors passed.")
+    page.close()
+
+
 def check_keyboard_and_touch(browser):
     page = browser.new_page(reduced_motion="reduce")
     page.goto(STUDY)
@@ -117,6 +202,17 @@ def check_keyboard_and_touch(browser):
     page.touchscreen.tap(355, 350)
     expect(rail).to_have_css("width", "47px")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.locator("#thumbToggle").tap()
+    expect(page.locator("#pages")).to_be_visible()
+    page.touchscreen.tap(350, 390)
+    expect(page.locator("#pages")).to_be_hidden()
+    page.locator("#thumbEdge").tap()
+    page.get_by_role("button", name="Page 3", exact=True).tap()
+    expect(page.locator("#pages")).to_be_hidden()
+    expect(page.locator("#counter")).to_have_text("Page 3 of 3")
+    page.locator("#thumbToggle").tap()
+    page.keyboard.press("Escape")
+    expect(page.locator("#pages")).to_be_hidden()
     page.screenshot(path=SHOTS / "narrow.png")
     page.close()
 
@@ -124,5 +220,6 @@ def check_keyboard_and_touch(browser):
 with sync_playwright() as playwright:
     browser = playwright.chromium.launch(channel="chrome")
     check_desktop(browser)
+    check_thumbnail_controls(browser)
     check_keyboard_and_touch(browser)
     browser.close()
