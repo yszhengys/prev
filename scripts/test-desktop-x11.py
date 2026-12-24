@@ -74,7 +74,11 @@ def start(side):
     global process, win
     config.write_text(f'language = "en"\npdf-tabs-left = {str(side).lower()}\nanimations = true\n')
     process = subprocess.Popen([exe, *files])
-    win = wait_for(lambda: x("search", "--onlyvisible", "--name", "Prev Tabs"), "Window created")
+    def find_host():
+        assert process.poll() is None, "Viewer exited at launch"
+        return x("search", "--onlyvisible", "--name", "Prev Tabs")
+
+    win = wait_for(find_host, "Window created")
     assert len(win.splitlines()) == 1, "Multiple PDF windows"
     x("windowactivate", "--sync", win)
     move(700, 440)
