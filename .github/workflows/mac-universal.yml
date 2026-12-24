@@ -1,0 +1,94 @@
+name: macOS universal build
+
+# Use a separate runner when the macOS queue times out before assignment.
+# This job only reads code, always from the exact desktop test revision.
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['.github/workflows/mac-universal.yml']
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  SOURCE: '0f6f8386013ec9753e70491479450b93fe86bbc6'
+  DESKTOP_RUN: '51655880676'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the desktop tests for the source revision
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/$DESKTOP_RUN/jobs" > jobs.json
+          jq -e --arg sha "$SOURCE" 'any(.jobs[]; .name == "check" and .head_sha == $sha and .conclusion == "success")' jobs.json
+          id=$(jq -r '.jobs[] | select(.name == "macos") | .id' jobs.json)
+          gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' || true
+
+  macos:
+    needs: verify
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Verify the checkout and architecture
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(uname -m)" = x86_64
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: universal
+          cache-on-failure: true
+      - name: libclang for bindgen
+        run: echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >>"$GITHUB_ENV"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked --release
+      - run: cargo build --release --locked -p prev
+      - name: Build the Apple Silicon executable from the same checkout
+        run: |
+          packaging/macos/bundle.sh --arch arm64
+          app="target/macos/Prev Tabs.app"
+          file "$app/Contents/MacOS/prev"
+          test "$(lipo -archs "$app/Contents/MacOS/prev")" = arm64
+          test "$(lipo -archs target/release/prev)" = x86_64
+          lipo -create "$app/Contents/MacOS/prev" target/release/prev -output target/universal
+          mv target/universal "$app/Contents/MacOS/prev"
+          chmod +x "$app/Contents/MacOS/prev"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/prev" -verify_arch arm64 x86_64
+      - name: Make and test the universal disk image
+        run: |
+          mkdir packages
+          app="target/macos/Prev Tabs.app"
+          stage=$(mktemp -d)
+          ditto "$app" "$stage/Prev Tabs.app"
+          ln -s /Applications "$stage/Applications"
+          dmg=packages/Prev-Tabs-macOS-universal.dmg
+          hdiutil create -volname 'Prev Tabs' -srcfolder "$stage" -format UDZO "$dmg"
+          hdiutil verify "$dmg"
+          volume=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$volume" "$dmg"
+          trap 'hdiutil detach "$volume"' EXIT
+          app="$volume/Prev Tabs.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/prev" -verify_arch arm64 x86_64
+          "$app/Contents/MacOS/prev" --version
+          python3 scripts/test-desktop.py "$app/Contents/MacOS/prev"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prev-Tabs-macOS-universal
+          path: packages/*.dmg
+          if-no-files-found: error
