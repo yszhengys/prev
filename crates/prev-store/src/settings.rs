@@ -38,6 +38,8 @@ pub struct Settings {
     /// Float the toolbar over the document and hide it while the pointer
     /// is outside the window.
     pub auto_hide_toolbar: bool,
+    /// Place PDF tabs in the collapsible rail instead of the top strip.
+    pub pdf_tabs_left: bool,
     /// Corner radius of dialogs and floating toolbars, 0 to 32 pixels.
     pub corner_radius: f32,
     /// How see-through floating toolbars are, in percent, 0 to 90.
@@ -102,6 +104,7 @@ impl Default for Settings {
             system_accent: true,
             accent_color: None,
             auto_hide_toolbar: false,
+            pdf_tabs_left: false,
             corner_radius: DEFAULT_CORNER_RADIUS,
             overlay_transparency: 25.0,
             animations: false,
@@ -443,6 +446,7 @@ mod tests {
         assert_eq!(loaded.appearance, Appearance::Light);
         assert!(loaded.system_accent);
         assert!(!loaded.auto_hide_toolbar);
+        assert!(!loaded.pdf_tabs_left);
     }
 
     #[test]

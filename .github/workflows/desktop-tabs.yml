@@ -1,0 +1,44 @@
+name: Desktop tabs
+
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths:
+      - 'crates/**'
+      - 'packaging/**'
+      - 'scripts/test-desktop*'
+      - '.github/workflows/desktop-tabs.yml'
+      - 'Cargo.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang libclang-dev pkg-config libfontconfig1-dev libfreetype-dev \
+            libxkbcommon-dev libwayland-dev desktop-file-utils appstream dbus xvfb xauth xdotool openbox python3-pil
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: |
+          cargo fmt --all
+          git diff --no-color --unified=2 | sed 's/^/FMT:/'
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - run: cargo build --locked -p prev

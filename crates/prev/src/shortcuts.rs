@@ -7,6 +7,12 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Open,
+    OpenTab,
+    CloseHost,
+    NextTab,
+    PreviousTab,
+    TabsTop,
+    TabsLeft,
     CloseWindow,
     Quit,
     Settings,
@@ -61,6 +67,10 @@ const ALT: u8 = 4;
 /// exactly. The first for each action is the one menus and hints show.
 const TABLE: &[(u8, Chord, Action)] = &[
     (CTRL, Chord::Character("o"), Action::Open),
+    (CTRL, Chord::Character("t"), Action::OpenTab),
+    (CTRL | SHIFT, Chord::Character("w"), Action::CloseHost),
+    (CTRL, Chord::Named(Named::Tab), Action::NextTab),
+    (CTRL | SHIFT, Chord::Named(Named::Tab), Action::PreviousTab),
     (CTRL, Chord::Character("w"), Action::CloseWindow),
     (CTRL, Chord::Character("q"), Action::Quit),
     (CTRL, Chord::Character(","), Action::Settings),
@@ -107,6 +117,12 @@ const TABLE: &[(u8, Chord, Action)] = &[
 /// closes and cancels, so it stays on Escape.
 pub const NAMES: &[(Action, &str)] = &[
     (Action::Open, "open"),
+    (Action::OpenTab, "open-tab"),
+    (Action::CloseHost, "close-host"),
+    (Action::NextTab, "next-tab"),
+    (Action::PreviousTab, "previous-tab"),
+    (Action::TabsTop, "tabs-top"),
+    (Action::TabsLeft, "tabs-left"),
     (Action::CloseWindow, "close-window"),
     (Action::Quit, "quit"),
     (Action::Settings, "settings"),
@@ -444,7 +460,20 @@ fn modifier_bits(modifiers: Modifiers) -> Option<u8> {
 }
 
 pub fn lookup(key: &Key, modifiers: Modifiers) -> Option<Action> {
-    let bits = modifier_bits(modifiers)?;
+    // Tab cycling uses physical Control on both platforms. Do not
+    // claim Command+Tab, which belongs to the macOS app switcher.
+    let bits = if cfg!(target_os = "macos") && *key == Key::Named(Named::Tab) {
+        if modifiers.logo() {
+            return None;
+        }
+        let mut bits = modifier_bits(modifiers - Modifiers::CTRL)?;
+        if modifiers.control() {
+            bits |= CTRL;
+        }
+        bits
+    } else {
+        modifier_bits(modifiers)?
+    };
     keymap()
         .iter()
         .find(|(binding, _)| binding.matches(key, bits))
@@ -564,6 +593,25 @@ mod tests {
             None
         );
         assert_eq!(lookup(&Key::Named(Named::Escape), Modifiers::COMMAND), None);
+    }
+
+    #[test]
+    fn tab_keys() {
+        let tab = Key::Named(Named::Tab);
+        assert_eq!(lookup(&tab, Modifiers::CTRL), Some(Action::NextTab));
+        assert_eq!(
+            lookup(&tab, Modifiers::CTRL | Modifiers::SHIFT),
+            Some(Action::PreviousTab)
+        );
+        assert_eq!(lookup(&tab, Modifiers::empty()), None);
+        assert_eq!(
+            lookup(&character("t"), Modifiers::COMMAND),
+            Some(Action::OpenTab)
+        );
+        assert_eq!(
+            lookup(&character("w"), Modifiers::COMMAND | Modifiers::SHIFT),
+            Some(Action::CloseHost)
+        );
     }
 
     #[test]

@@ -46,7 +46,7 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -1)
 if [ -n "${PREV_PRODUCTION:-}" ]; then
     name=prev; id=run.prev
 else
-    name=prev-dev; id=run.prev.dev
+    name="Prev Tabs"; id=com.github.yszhengys.prev-tabs
 fi
 
 # bindgen, for MuPDF's bindings, needs libclang: the Command Line Tools'
