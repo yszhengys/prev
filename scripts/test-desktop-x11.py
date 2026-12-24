@@ -219,7 +219,11 @@ with tempfile.TemporaryDirectory() as tmp:
         title("Algebra.pdf")
         click(86, 73)
         title("Analysis.pdf")
+        # Deliver the press to the source tile before crossing into a
+        # second tile. The software backend may coalesce input per frame.
         x("mousedown", 1)
+        time.sleep(0.7)
+        move(135, 73)
         move(308, 73)
         move(535, 73)
         x("mouseup", 1)
@@ -235,7 +239,7 @@ with tempfile.TemporaryDirectory() as tmp:
         wait_for(lambda: "pdf-tabs-left = true" in config.read_text(), "Saved Left preference", 10)
         wait_for(analysis_marker, "Returned to left tabs with zoom intact", 14)
         move(26, 125)
-        time.sleep(2)
+        time.sleep(3)
         capture("rail-reading")
         move(650, 380)
         x("windowsize", "--sync", win, 650, 715)
@@ -247,7 +251,8 @@ with tempfile.TemporaryDirectory() as tmp:
         capture("narrow")
         key("Escape")
         time.sleep(1)
-        capture("narrow-closed")
+        closed = capture("narrow-closed")
+        assert color_count(closed.crop((80, 245, 230, 684)), 2) < 300, "Narrow pane stayed open"
         assert process.poll() is None
         print("PASS tab layout, navigation and drag checks")
     except Exception:
