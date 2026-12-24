@@ -1,5 +1,5 @@
-//! The iced application: one window per document, plus start and settings
-//! windows.
+//! The iced application. PDFs share a tabbed host. Images, Markdown,
+//! text and start windows retain their own native windows.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -29,6 +29,7 @@ use crate::External;
 mod agents;
 pub(crate) mod assistant;
 mod settings_view;
+mod tabs;
 mod tools;
 
 /// The app id desktops match windows and launchers by: prev.run
@@ -54,6 +55,7 @@ pub struct Prev {
     /// window's images.
     control: bool,
     windows: BTreeMap<window::Id, Window>,
+    tabs: Option<tabs::Tabs>,
     settings: Settings,
     settings_path: Option<PathBuf>,
     settings_error: Option<String>,
@@ -225,6 +227,20 @@ struct Window {
 }
 
 impl Window {
+    fn new(content: Content, size: Size) -> Self {
+        Self {
+            content,
+            fullscreen: false,
+            notice: None,
+            surface: None,
+            drag_hover: false,
+            settings_open: false,
+            size,
+            assistant: None,
+            title_bar: 0.0,
+        }
+    }
+
     /// Notes whether the window is full screen, for its toolbar's button.
     fn show_fullscreen(&mut self, fullscreen: bool) {
         self.fullscreen = fullscreen;
@@ -257,6 +273,7 @@ struct Document {
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    Tab(tabs::Event),
     External(External),
     WindowOpened(window::Id),
     SurfaceKnown(window::Id, Option<usize>),
@@ -428,6 +445,7 @@ impl Prev {
         let mut prev = Self {
             drag_origin: None,
             control: false,
+            tabs: None,
             windows: BTreeMap::new(),
             settings,
             settings_path,
@@ -463,7 +481,10 @@ impl Prev {
         prev.apply_motion();
         prev.apply_input_direction();
         #[cfg(target_os = "macos")]
-        prev::menu_macos::install();
+        {
+            prev::menu_macos::install();
+            prev::menu_macos::set_position(prev.settings.pdf_tabs_left);
+        }
         prev.reload_omarchy();
         let task = prev.open_paths(paths);
         let system = iced::system::theme().map(Message::SystemTheme);
@@ -521,7 +542,7 @@ impl Prev {
         for path in paths {
             let path = prev_store::paths::canonical(&path);
             if let Some(id) = self.window_showing(&path) {
-                tasks.push(tools::bring_forward(id));
+                tasks.push(self.focus_document(id));
                 continue;
             }
             match filetype::detect_path(&path) {
@@ -594,12 +615,12 @@ impl Prev {
     fn open_document(&mut self, path: PathBuf) -> Task<Message> {
         let path = prev_store::paths::canonical(&path);
         if let Some(id) = self.window_showing(&path) {
-            return window::gain_focus(id);
+            return self.focus_document(id);
         }
         let kind = filetype::detect_path(&path).map_err(|error| error.to_string());
         if matches!(kind, Ok(Some(FileKind::Pdf))) {
             let (pdf, opening) = PdfWindow::open(path.clone());
-            let (id, opened) = self.open_window_with_id(Content::Document(Document {
+            let (id, opened) = self.open_pdf_tab(Content::Document(Document {
                 path,
                 kind,
                 pdf: Some(Box::new(pdf)),
@@ -666,7 +687,7 @@ impl Prev {
             .map(|effect| match effect {
                 Effect::EnterFullscreen => self.set_fullscreen(id, Some(true)),
                 Effect::LeaveFullscreen => self.set_fullscreen(id, Some(false)),
-                Effect::Quit => quit(),
+                Effect::Quit => self.quit_now(),
                 Effect::Open(paths) => self.open_paths_if_any(paths),
                 Effect::ToSidebar(_) => Task::none(),
             })
@@ -696,8 +717,15 @@ impl Prev {
     }
 
     fn open_window_with_id(&mut self, content: Content) -> (window::Id, Task<Message>) {
+        let (id, window, opened) = Self::make_window(content);
+        self.windows.insert(id, window);
+        (id, opened)
+    }
+
+    fn make_window(content: Content) -> (window::Id, Window, Task<Message>) {
         let size = match content {
-            Content::Start => Size::new(640.0, 480.0),
+            Content::Start => Size::new(760.0, 540.0),
+            Content::Document(Document { pdf: Some(_), .. }) => Size::new(1100.0, 800.0),
             Content::Document(_) => Size::new(900.0, 700.0),
         };
         let (id, opened) = window::open(window::Settings {
@@ -708,21 +736,7 @@ impl Prev {
             icon: window_icon(),
             ..window::Settings::default()
         });
-        self.windows.insert(
-            id,
-            Window {
-                content,
-                fullscreen: false,
-                notice: None,
-                surface: None,
-                drag_hover: false,
-                settings_open: false,
-                size,
-                assistant: None,
-                title_bar: 0.0,
-            },
-        );
-        (id, opened.map(Message::WindowOpened))
+        (id, Window::new(content, size), opened.map(Message::WindowOpened))
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
@@ -747,6 +761,9 @@ impl Prev {
 
     /// Writes the text edits not saved yet and lets prev go.
     fn quit_now(&mut self) -> Task<Message> {
+        if let Some(tabs) = &self.tabs {
+            return self.close_pdf(tabs.host, true);
+        }
         for window in self.windows.values_mut() {
             if let Content::Document(Document {
                 markdown: Some(document),
@@ -872,7 +889,23 @@ impl Prev {
     }
 
     fn update_inner(&mut self, message: Message) -> Task<Message> {
+        // Translate only events that came from the window system.
+        // Document-scoped messages (including late replies) carry stable IDs.
+        let message = match message {
+            Message::WindowFocused(id) => Message::WindowFocused(self.active_id(id)),
+            Message::SurfaceKnown(id, surface) => Message::SurfaceKnown(self.active_id(id), surface),
+            Message::PointerMoved(id, point) => Message::PointerMoved(self.active_id(id), point),
+            Message::Pointer(id, inside) => Message::Pointer(self.active_id(id), inside),
+            Message::FileDropped(id, path) => Message::FileDropped(self.active_id(id), path),
+            Message::Key(id, key, mods) => Message::Key(self.active_id(id), key, mods),
+            Message::Modifiers(id, mods) => Message::Modifiers(self.active_id(id), mods),
+            Message::EscapeTaken(id) => Message::EscapeTaken(self.active_id(id)),
+            Message::MouseReleased(id) => Message::MouseReleased(self.active_id(id)),
+            Message::ModeKnown(id, mode) => Message::ModeKnown(self.active_id(id), mode),
+            other => other,
+        };
         match message {
+            Message::Tab(event) => self.tab_event(event),
             Message::NoticeExpired(id, notice) => {
                 self.expire_notice(id, &notice);
                 Task::none()
@@ -889,7 +922,7 @@ impl Prev {
                 match (target, action) {
                     (Some(id), action) => self.shortcut(id, action),
                     (None, Action::Quit) => quit(),
-                    (None, Action::Open) => {
+                    (None, Action::Open | Action::OpenTab) => {
                         Task::perform(dialog::open_files(), Message::OpenChosen)
                     }
                     (None, _) => Task::none(),
@@ -928,7 +961,7 @@ impl Prev {
             Message::MonitorSize(id, Some(monitor)) => {
                 // Room for the taskbar and window borders.
                 let room = Size::new(monitor.width * 0.9, monitor.height * 0.85);
-                let Some(window) = self.windows.get(&id) else {
+                let Some(window) = self.windows.get(&self.active_id(id)) else {
                     return Task::none();
                 };
                 if window.size.width <= room.width && window.size.height <= room.height {
@@ -946,6 +979,10 @@ impl Prev {
             }
             Message::MonitorSize(_, None) => Task::none(),
             Message::ScaleFactor(id, scale) => {
+                if let Some(tabs) = self.tabs.as_mut().filter(|tabs| tabs.host == id) {
+                    tabs.scale = scale;
+                }
+                let id = self.active_id(id);
                 // Sliding bars and sheets step by whole pixels of it.
                 ui::motion::set_scale_factor(scale);
                 Task::batch([
@@ -996,7 +1033,18 @@ impl Prev {
                     None => Task::none(),
                 }
             }
-            Message::Pdf(id, message) => self.with_pdf(id, |pdf| pdf.update(message)),
+            Message::Pdf(id, pdf_window::Message::TabView) => {
+                if self.tabs.as_ref().is_some_and(|tabs| tabs.active == id) {
+                    self.tab_event(tabs::Event::View)
+                } else {
+                    Task::none()
+                }
+            }
+            Message::Pdf(id, message) => {
+                let failed = PdfWindow::write_failed(&message);
+                let task = self.with_pdf(id, |pdf| pdf.update(message));
+                Task::batch([task, self.continue_close(id, failed)])
+            }
             Message::Image(id, message) => {
                 // An export with markup finishes as MarkupExported.
                 if let image_window::Message::Exported(result)
@@ -1046,6 +1094,9 @@ impl Prev {
                 Task::none()
             }
             Message::Frame(now) => {
+                if let Some(tabs) = &mut self.tabs {
+                    tabs.frame(now, self.system_animations && self.settings.animations);
+                }
                 let ids: Vec<window::Id> = self.windows.keys().copied().collect();
                 Task::batch(
                     ids.into_iter()
@@ -1069,6 +1120,9 @@ impl Prev {
                 Task::none()
             }
             Message::WindowClosed(id) => {
+                if self.tabs.as_ref().is_some_and(|tabs| tabs.host == id) {
+                    return self.close_pdf(id, false);
+                }
                 self.window_gone(id);
                 let flush = self
                     .windows
@@ -1100,7 +1154,8 @@ impl Prev {
                 Task::none()
             }
             Message::Resized(id, size) => {
-                if let Some(window) = self.windows.get_mut(&id) {
+                let doc = self.active_id(id);
+                if let Some(window) = self.windows.get_mut(&doc) {
                     window.size = size;
                     // Entering or leaving full screen resizes the window,
                     // and the bar leaves or comes back.
@@ -1110,6 +1165,7 @@ impl Prev {
                             prev::title_bar_macos::height(window.surface.unwrap_or(0));
                     }
                 }
+                self.update_tab_width(doc);
                 window::mode(id).map(move |mode| Message::ModeKnown(id, mode))
             }
             Message::ModeKnown(id, mode) => {
@@ -1146,6 +1202,9 @@ impl Prev {
                 self.drop_in(id, x, y, action, dropped, to_panel)
             }
             Message::CloseRequested(id) => {
+                if self.tabs.as_ref().is_some_and(|tabs| tabs.host == id) || self.native_id(id) != id {
+                    return self.close_pdf(id, false);
+                }
                 if self
                     .images_mut(id)
                     .is_some_and(|images| !images.request_close())
@@ -1159,7 +1218,7 @@ impl Prev {
                 self.exit_if_done()
             }
             Message::Key(_, Key::Named(keyboard::key::Named::Tab), modifiers)
-                if !modifiers.command() && !modifiers.alt() =>
+                if !modifiers.command() && !modifiers.control() && !modifiers.alt() =>
             {
                 if modifiers.shift() {
                     iced::widget::operation::focus_previous()
@@ -1190,6 +1249,9 @@ impl Prev {
                 }
             },
             Message::Modifiers(id, modifiers) => {
+                if let Some(tabs) = self.tabs.as_mut().filter(|tabs| tabs.active == id) {
+                    tabs.modifiers = modifiers;
+                }
                 // Shift, or Command on macOS, moves dropped pages instead of
                 // copying them; Ctrl puts drops in the sidebar.
                 self.control = modifiers.control();
@@ -1285,6 +1347,9 @@ impl Prev {
                 Task::none()
             }
             Message::Pointer(id, inside) => {
+                if !inside && self.tabs.as_ref().is_some_and(|tabs| tabs.active == id) {
+                    let _ = self.tab_event(tabs::Event::Hover(false));
+                }
                 if let Some(pdf) = self.pdf_mut(id) {
                     pdf.set_pointer_inside(inside);
                 }
@@ -1302,22 +1367,32 @@ impl Prev {
                 self.save_settings();
                 Task::none()
             }
-            Message::MouseReleased(id) => match self.pdf_mut(id) {
-                Some(pdf) if pdf.wants_release() => self.with_pdf(id, |pdf| {
-                    pdf.update(pdf_window::Message::ThumbnailsReleased)
-                }),
-                _ => Task::none(),
-            },
-            Message::Perform(id, action) => self.perform(id, action),
-            Message::DialogFinished(id, result) => match result {
-                Ok(paths) => self.open_paths_if_any(paths),
-                Err(error) => {
-                    if let Some(window) = self.windows.get_mut(&id) {
-                        window.notice = Some(prev::fl!("app-file-dialog-failed", error = error));
-                    }
-                    Task::none()
+            Message::MouseReleased(id) => {
+                if let Some(task) = self.finish_tab_drag(id) {
+                    return task;
                 }
-            },
+                match self.pdf_mut(id) {
+                    Some(pdf) if pdf.wants_release() => self.with_pdf(id, |pdf| {
+                        pdf.update(pdf_window::Message::ThumbnailsReleased)
+                    }),
+                    _ => Task::none(),
+                }
+            }
+            Message::Perform(id, action) => self.perform(id, action),
+            Message::DialogFinished(id, result) => {
+                if let Some(tabs) = &mut self.tabs {
+                    tabs.picking = false;
+                }
+                match result {
+                    Ok(paths) => self.open_paths_if_any(paths),
+                    Err(error) => {
+                        if let Some(window) = self.windows.get_mut(&id) {
+                            window.notice = Some(prev::fl!("app-file-dialog-failed", error = error));
+                        }
+                        Task::none()
+                    }
+                }
+            }
             Message::AppearanceSelected(appearance) => {
                 self.settings.appearance = appearance;
                 self.save_settings();
@@ -1470,11 +1545,12 @@ impl Prev {
             Content::Document(Document { pdf: Some(pdf), .. }) => Some(pdf),
             _ => None,
         };
+        let over_tabs = |x: f32, y: f32| self.tabs.as_ref().is_some_and(|tabs| tabs.contains_drop(id, x, y));
         match event {
             DragEvent::Entered { accepted, x, y, .. } => {
                 window.drag_hover = accepted;
                 if let Some(pdf) = pdf {
-                    pdf.drag_over(accepted.then_some((x as f32, y as f32)));
+                    pdf.drag_over((accepted && !over_tabs(x as f32, y as f32)).then_some((x as f32, y as f32)));
                 }
             }
             DragEvent::Left { .. } => {
@@ -1487,7 +1563,7 @@ impl Prev {
                 if let Some(pdf) = pdf
                     && window.drag_hover
                 {
-                    pdf.drag_over(Some((x as f32, y as f32)));
+                    pdf.drag_over((!over_tabs(x as f32, y as f32)).then_some((x as f32, y as f32)));
                 }
             }
             DragEvent::Dropped {
@@ -1499,7 +1575,10 @@ impl Prev {
                 ..
             } => {
                 window.drag_hover = false;
+                // canvas_bounds and thumbnails_bounds are absolute probes.
+                // Snapshot a strip drop before the floating rail retracts.
                 let (x, y) = (x as f32, y as f32);
+                let x = if over_tabs(x, y) { f32::NEG_INFINITY } else { x };
                 let to_panel = self.control || prev::dnd::control_held();
                 // Pictures joining an image window's images need files.
                 let as_file = match &window.content {
@@ -1544,6 +1623,15 @@ impl Prev {
         dropped: prev::drag::Dropped,
         to_panel: bool,
     ) -> Task<Message> {
+        if x == f32::NEG_INFINITY {
+            if let Some(pdf) = self.pdf_mut(id) {
+                pdf.drag_over(None);
+            }
+            return match dropped {
+                prev::drag::Dropped::Files(files) => self.open_paths_if_any(files),
+                _ => Task::none(),
+            };
+        }
         let from_here = self.drag_origin == Some(id);
         let Some(window) = self.windows.get_mut(&id) else {
             return Task::none();
@@ -1602,6 +1690,14 @@ impl Prev {
         {
             return self.update(Message::CloseSettings(id));
         }
+        if matches!(action, Action::OpenTab | Action::CloseHost | Action::NextTab | Action::PreviousTab | Action::TabsTop | Action::TabsLeft | Action::Thumbnails | Action::HideSidebar)
+            && (self.windows.get(&id).is_some_and(|window| window.settings_open || window.pdf().is_some_and(PdfWindow::tab_modal)) || self.agent_prompt(id).is_some())
+        {
+            return Task::none();
+        }
+        if let Some(task) = self.tab_action(id, action) {
+            return task;
+        }
         if let Some(task) = self.pdf_mut(id).and_then(|pdf| pdf.shortcut(action)) {
             let task = task.map(move |message| Message::Pdf(id, message));
             return Task::batch([task, self.with_pdf(id, |_| Task::none())]);
@@ -1623,9 +1719,14 @@ impl Prev {
 
     fn perform(&mut self, id: window::Id, action: Action) -> Task<Message> {
         match action {
-            Action::Open => Task::perform(dialog::open_files(), move |result| {
-                Message::DialogFinished(id, result)
-            }),
+            Action::Open | Action::OpenTab => {
+                if let Some(tabs) = self.tabs.as_mut().filter(|tabs| tabs.active == id) {
+                    tabs.picking = true;
+                }
+                Task::perform(dialog::open_files(), move |result| {
+                    Message::DialogFinished(id, result)
+                })
+            }
             Action::CloseWindow => self.update(Message::CloseRequested(id)),
             Action::Quit => {
                 // Windows with markup that would be lost ask first.
@@ -1667,7 +1768,7 @@ impl Prev {
         }
         window.show_fullscreen(fullscreen);
         window::set_mode(
-            id,
+            self.native_id(id),
             if fullscreen {
                 window::Mode::Fullscreen
             } else {
@@ -1688,7 +1789,11 @@ impl Prev {
     }
 
     pub fn title(&self, id: window::Id) -> String {
+        let id = self.active_id(id);
         let title = self.base_title(id);
+        if self.native_id(id) != id {
+            return format!("{title} — Prev Tabs");
+        }
         if prev_store::paths::PRODUCTION {
             title
         } else {
@@ -1720,7 +1825,7 @@ impl Prev {
         let benchmarking = self.windows.values().any(|window| {
             matches!(&window.content, Content::Document(Document { pdf: Some(pdf), .. }) if pdf.wants_frames())
         });
-        let frames = if benchmarking {
+        let frames = if benchmarking || self.tabs.as_ref().is_some_and(tabs::Tabs::animating) {
             window::frames().map(Message::Frame)
         } else {
             Subscription::none()
@@ -1759,6 +1864,7 @@ impl Prev {
                     Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)),
                     _,
                 ) => Some(Message::MouseReleased(id)),
+                (Event::Touch(iced::touch::Event::FingerLifted { .. } | iced::touch::Event::FingerLost { .. }), _) => Some(Message::MouseReleased(id)),
                 (Event::Mouse(iced::mouse::Event::CursorEntered), _) => {
                     Some(Message::Pointer(id, true))
                 }
@@ -1786,6 +1892,7 @@ impl Prev {
     }
 
     pub fn view(&self, id: window::Id) -> Element<'_, Message> {
+        let id = self.active_id(id);
         let Some(window) = self.windows.get(&id) else {
             return text("").into();
         };
@@ -1802,9 +1909,10 @@ impl Prev {
                 beside = self.panel_view(id);
                 start_view(id)
             }
-            Content::Document(Document { pdf: Some(pdf), .. }) => pdf
-                .view_with(side().map(|panel| panel.map(pdf_window::Message::Side)))
-                .map(move |message| Message::Pdf(id, message)),
+            Content::Document(Document { pdf: Some(pdf), .. }) => {
+                let panel = side().map(|panel| panel.map(pdf_window::Message::Side));
+                self.tabbed_view(id, pdf, panel)
+            }
             Content::Document(Document {
                 images: Some(images),
                 ..

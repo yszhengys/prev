@@ -14,13 +14,14 @@ use std::sync::Mutex;
 
 use iced::keyboard::key::Named;
 use muda::accelerator::{Accelerator, Code, Modifiers};
-use muda::{AboutMetadata, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use muda::{AboutMetadata, CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 
 use crate::shortcuts::{self, Action};
 
 thread_local! {
     /// The menu bar in use; AppKit only borrows it.
     static MENU: RefCell<Option<Menu>> = const { RefCell::new(None) };
+    static POSITION: RefCell<Option<(CheckMenuItem, CheckMenuItem)>> = const { RefCell::new(None) };
 }
 
 type Handler = Box<dyn Fn(Action) + Send>;
@@ -49,6 +50,12 @@ const ACTIONS: &[(&str, Action)] = &[
     ("settings", Action::Settings),
     ("quit", Action::Quit),
     ("open", Action::Open),
+    ("open-tab", Action::OpenTab),
+    ("close-host", Action::CloseHost),
+    ("next-tab", Action::NextTab),
+    ("previous-tab", Action::PreviousTab),
+    ("top", Action::TabsTop),
+    ("left", Action::TabsLeft),
     ("close", Action::CloseWindow),
     ("export", Action::Export),
     ("print", Action::Print),
@@ -88,7 +95,11 @@ fn accelerator(action: Action) -> Option<Accelerator> {
     let binding = shortcuts::binding(action)?;
     let mut modifiers = Modifiers::empty();
     if binding.command() {
-        modifiers |= Modifiers::META;
+        modifiers |= if binding.named() == Some(Named::Tab) {
+            Modifiers::CONTROL
+        } else {
+            Modifiers::META
+        };
     }
     if binding.shift() {
         modifiers |= Modifiers::SHIFT;
@@ -245,11 +256,20 @@ pub fn install() {
     }
 }
 
+pub fn set_position(left: bool) {
+    POSITION.with(|slot| {
+        if let Some((top_item, left_item)) = &*slot.borrow() {
+            top_item.set_checked(!left);
+            left_item.set_checked(left);
+        }
+    });
+}
+
 fn build() -> muda::Result<Menu> {
     use crate::fl;
     let separator = PredefinedMenuItem::separator;
     let about = AboutMetadata {
-        name: Some("prev".into()),
+        name: Some("Prev Tabs".into()),
         version: Some(env!("CARGO_PKG_VERSION").into()),
         license: Some("AGPL-3.0-or-later".into()),
         website: Some("https://prev.run".into()),
@@ -277,7 +297,9 @@ fn build() -> muda::Result<Menu> {
         true,
         &[
             &item("open", fl!("menu-open")),
-            &item("close", fl!("menu-close")),
+            &item("open-tab", "Open PDF Tabs…".into()),
+            &item("close", "Close Tab".into()),
+            &item("close-host", fl!("menu-close")),
             &separator(),
             &item("export", fl!("menu-export")),
             &separator(),
@@ -319,10 +341,16 @@ fn build() -> muda::Result<Menu> {
             &item("find-previous", fl!("menu-find-previous")),
         ],
     )?;
+    let top = CheckMenuItem::with_id("top", "Top", true, true, accelerator(Action::TabsTop));
+    let left = CheckMenuItem::with_id("left", "Left", true, false, accelerator(Action::TabsLeft));
+    let position = Submenu::with_items("Tab Position", true, &[&top, &left])?;
+    POSITION.with(|slot| *slot.borrow_mut() = Some((top, left)));
     let view = Submenu::with_items(
         fl!("menu-view"),
         true,
         &[
+            &position,
+            &separator(),
             &item("hide-sidebar", fl!("menu-hide-sidebar")),
             &item("thumbnails", fl!("menu-thumbnails")),
             &item("contents", fl!("menu-contents")),
@@ -368,6 +396,9 @@ fn build() -> muda::Result<Menu> {
         &[
             &PredefinedMenuItem::minimize(Some(&fl!("menu-minimize"))),
             &PredefinedMenuItem::maximize(Some(&fl!("menu-zoom"))),
+            &separator(),
+            &item("next-tab", "Next Tab".into()),
+            &item("previous-tab", "Previous Tab".into()),
             &separator(),
             &PredefinedMenuItem::bring_all_to_front(Some(&fl!("menu-bring-all-to-front"))),
         ],

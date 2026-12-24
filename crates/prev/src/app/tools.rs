@@ -364,7 +364,7 @@ static TOOLS: LazyLock<Vec<Tool>> = LazyLock::new(|| {
                          window for the user instead.",
                         number(id)
                     ))));
-                    bring_forward(id)
+                    app.focus_document(id)
                 }
                 Err(error) => {
                     answer.send(Err(error));

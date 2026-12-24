@@ -161,7 +161,7 @@ impl Prev {
     fn prompt_shown(&mut self) -> Task<Message> {
         self.agents.shown_at = Some(Instant::now());
         match self.prompt_window() {
-            Some(id) => notice_prompt(id),
+            Some(id) => notice_prompt(self.native_id(id)),
             None => Task::none(),
         }
     }
@@ -197,7 +197,7 @@ impl Prev {
             shown_at: first.then(Instant::now),
         });
         if first {
-            notice_prompt(id)
+            notice_prompt(self.native_id(id))
         } else {
             Task::none()
         }
@@ -233,7 +233,7 @@ impl Prev {
             .find(|asked| asked.window == id)
         {
             next.shown_at = Some(Instant::now());
-            tasks.push(notice_prompt(id));
+            tasks.push(notice_prompt(self.native_id(id)));
         }
         Task::batch(tasks)
     }

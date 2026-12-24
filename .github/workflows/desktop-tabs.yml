@@ -35,6 +35,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Check formatting
         run: |
           cargo fmt --all
@@ -42,3 +44,90 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build --locked -p prev
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: arm64
+          cache-on-failure: true
+      - name: libclang for bindgen
+        run: echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >>"$GITHUB_ENV"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Package and verify the Apple Silicon app
+        run: |
+          packaging/macos/bundle.sh --arch arm64 --dmg
+          app="target/macos/Prev Tabs.app"
+          codesign --verify --deep --strict "$app"
+          "$app/Contents/MacOS/prev" --version
+          [ "$(lipo -archs "$app/Contents/MacOS/prev")" = arm64 ]
+          hdiutil verify target/macos/*.dmg
+          mkdir -p packages
+          mv target/macos/*.dmg packages/Prev-Tabs-macOS-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prev-Tabs-macOS-arm64
+          path: packages/*.dmg
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    env:
+      # bindgen finds MuPDF's headers through the runner's LLVM.
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Pick the MSVC toolset for MuPDF
+        shell: pwsh
+        run: packaging\windows\msvc-toolset.ps1
+      - name: Point bindgen at clang's headers
+        shell: pwsh
+        run: packaging\windows\bindgen-headers.ps1
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --release --locked -p prev
+      # HEIC and AVIF: one heif.dll with the HEVC (libde265) and AV1 (aom)
+      # decoders linked in and no encoders, from pinned vcpkg ports. prev
+      # loads it from beside prev.exe.
+      - uses: actions/cache@v4
+        with:
+          path: vcpkg_installed
+          key: vcpkg-libheif-x64-${{ hashFiles('packaging/windows/vcpkg/**') }}
+      - name: libheif
+        run: vcpkg install --x-manifest-root=packaging\windows\vcpkg --x-install-root=vcpkg_installed --triplet x64-windows-prev
+      # With the Visual C++ runtime they load, as the release has them.
+      - name: Collect prev.exe and its DLLs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\prev.exe dist\
+          Copy-Item vcpkg_installed\x64-windows-prev\bin\heif.dll dist\
+          python -m pip install --quiet pefile
+          python packaging\windows\check-dlls.py dist --bundle-crt x64
+          if ($LASTEXITCODE -ne 0) { throw "check-dlls.py failed" }
+          Get-ChildItem dist
+      - name: Verify and package the portable app
+        shell: pwsh
+        run: |
+          $version = Start-Process -FilePath (Resolve-Path dist/prev.exe) -ArgumentList '--version' -NoNewWindow -Wait -PassThru
+          if ($version.ExitCode -ne 0) { throw "prev failed to start" }
+          Copy-Item LICENSE dist/
+          New-Item -ItemType Directory -Force packages | Out-Null
+          Compress-Archive -Path dist/* -DestinationPath packages/Prev-Tabs-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prev-Tabs-Windows-x64
+          path: packages/*.zip
+          if-no-files-found: error
