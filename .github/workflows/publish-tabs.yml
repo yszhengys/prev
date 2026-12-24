@@ -1,0 +1,92 @@
+name: Publish Prev Tabs
+
+# Bind the prerelease to one tested commit. No build scripts or
+# downloaded binaries execute in this job with release permissions.
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['.github/workflows/publish-tabs.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  prerelease:
+    if: github.repository == 'yszhengys/prev'
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD: '51655880676'
+      SOURCE: '0f6f8386013ec9753e70491479450b93fe86bbc6'
+      MAC_BUILD: '51672943926'
+      MAC_WORKFLOW: '8901c5ba84f279d8462448f4afbb4ef8f37a024a'
+      TAG: tabs-v2.5.0-beta.1
+    steps:
+      - name: Verify the tested revision
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/$BUILD" > run.json
+          jq -e --arg sha "$SOURCE" '
+            .status == "completed" and .head_sha == $sha and
+            .head_branch == "feature/pdf-tabs" and
+            .path == ".github/workflows/desktop-tabs.yml" and
+            .head_repository.full_name == "yszhengys/prev"' run.json
+          gh api "repos/$GH_REPO/actions/runs/$BUILD/jobs" |
+            jq -e --arg sha "$SOURCE" '
+              [.jobs[] | select(.head_sha == $sha and .conclusion == "success") | .name]
+              | contains(["check", "windows"])'
+          gh api "repos/$GH_REPO/actions/runs/$MAC_BUILD" |
+            jq -e --arg sha "$MAC_WORKFLOW" '
+              .conclusion == "success" and .head_sha == $sha and
+              .head_branch == "feature/pdf-tabs" and
+              .path == ".github/workflows/mac-universal.yml" and
+              .head_repository.full_name == "yszhengys/prev"'
+          gh api "repos/$GH_REPO/actions/runs/$MAC_BUILD/jobs" |
+            jq -e '[.jobs[] | select(.conclusion == "success") | .name] | sort == ["macos","verify"]'
+          gh api "repos/$GH_REPO/contents/.github/workflows/mac-universal.yml?ref=$MAC_WORKFLOW" \
+            --jq '.content' | base64 -d > mac-job.txt
+          grep -Fx "  SOURCE: '$SOURCE'" mac-job.txt
+          grep -Fx "  DESKTOP_RUN: '$BUILD'" mac-job.txt
+      - name: Collect verified binaries and desktop captures
+        run: |
+          mkdir dist
+          gh run download "$MAC_BUILD" -n Prev-Tabs-macOS-universal -D dist
+          gh run download "$BUILD" -n Prev-Tabs-Windows-x64 -D dist
+          gh run download "$BUILD" -n Desktop-Screenshots -D shots
+          cp shots/rail-reading.png dist/Prev-Tabs-Left.png
+          cp shots/reading.png dist/Prev-Tabs-Top.png
+          cd dist
+          mv Prev-Tabs-macOS-universal.dmg Prev-Tabs-macOS-arm64.dmg
+          unzip -tq Prev-Tabs-Windows-x64.zip
+          sha256sum Prev-Tabs-macOS-arm64.dmg Prev-Tabs-Windows-x64.zip | tee SHA256SUMS.txt
+      - name: Publish the prerelease with its exact source
+        run: |
+          cat > NOTES.md <<EOF
+          Read several PDFs in one window. Pick **Top** or **Left** from the chevron beside the sidebar icon. The left rail expands on hover and retracts when you return to the page. Toggle thumbnails with the sidebar button or the small handle at the page edge.
+
+          | Platform | Get started |
+          | --- | --- |
+          | Apple Silicon Mac (universal DMG) | Open the DMG and drag **Prev Tabs** to Applications. The app uses an ad hoc signature and has no Apple notarization. |
+          | Windows x64 | Extract the full ZIP and run **prev.exe** alongside its DLLs. This portable build is unsigned. |
+
+          The Mac download includes both arm64 and x86_64 code. CI checked both architectures and launched the app on an Intel Mac. A dedicated Apple Silicon runner was unavailable.
+
+          [Top tabs and thumbnails](https://github.com/$GH_REPO/releases/download/$TAG/Prev-Tabs-Top.png) · [Expanded left tabs](https://github.com/$GH_REPO/releases/download/$TAG/Prev-Tabs-Left.png)
+
+          Try this prerelease on copies of important PDFs. As in upstream prev, edits are saved in place.
+
+          [Guide and shortcuts](https://github.com/$GH_REPO/blob/$SOURCE/docs/Prev-Tabs.md) · [Source](https://github.com/$GH_REPO/tree/$SOURCE) · [Desktop tests](https://github.com/$GH_REPO/actions/runs/$BUILD/job/159673004421) · [Windows package](https://github.com/$GH_REPO/actions/runs/$BUILD/job/159673003985) · [Mac package](https://github.com/$GH_REPO/actions/runs/$MAC_BUILD) · [Upstream prev](https://github.com/scrambletools/prev) · [AGPL-3.0-or-later](https://github.com/$GH_REPO/blob/$SOURCE/LICENSE)
+          EOF
+          gh release create "$TAG" --repo "$GH_REPO" --target "$SOURCE" --prerelease \
+            --title 'Prev Tabs 2.5.0 Beta 1' --notes-file NOTES.md \
+            dist/Prev-Tabs-macOS-arm64.dmg dist/Prev-Tabs-Windows-x64.zip \
+            dist/SHA256SUMS.txt dist/Prev-Tabs-Left.png dist/Prev-Tabs-Top.png
+      - name: Check the public download URLs
+        run: |
+          for file in dist/*; do
+            url="https://github.com/$GH_REPO/releases/download/$TAG/$(basename "$file")"
+            curl --fail --silent --show-error --location --retry 4 --retry-all-errors "$url" --output verified
+            cmp "$file" verified
+            echo "Public download matches $(basename "$file")"
+          done
