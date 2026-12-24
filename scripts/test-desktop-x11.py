@@ -246,13 +246,14 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(2)
         click(82, 26)
         move(550, 380)
-        panel = (74, 130, 260, 690)
+        # At page eight and 100%, this region contains the thumbnail's
+        # header but neither colored rectangle on the actual page.
+        panel = (98, 250, 248, 502)
         wait_for(lambda: color_count(frame().crop(panel), 2) > 400, "Narrow overlay shown", 12)
         capture("narrow")
         key("Escape")
-        time.sleep(1)
-        closed = capture("narrow-closed")
-        assert color_count(closed.crop((80, 245, 230, 684)), 2) < 300, "Narrow pane stayed open"
+        wait_for(lambda: color_count(frame().crop(panel), 2) < 100, "Escape dismissed the overlay", 12)
+        capture("narrow-closed")
         assert process.poll() is None
         print("PASS tab layout, navigation and drag checks")
     except Exception:
