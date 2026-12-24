@@ -1634,7 +1634,9 @@ impl PdfWindow {
                 };
                 let content = iced::widget::column![
                     if let Some(strip) = strip.take() {
-                        container(strip).padding(iced::Padding::new(0.0).top(top)).into()
+                        container(strip)
+                            .padding(iced::Padding::new(0.0).top(top))
+                            .into()
                     } else {
                         empty()
                     },
@@ -1741,6 +1743,8 @@ impl PdfWindow {
         let mut canvas = PageCanvas::new(viewer, Message::Viewer);
         if let Some(color) = backdrop {
             canvas = canvas.backdrop(color);
+        } else if self.tab_width.is_some() {
+            canvas = canvas.flat();
         }
         let scrollbar = if backdrop.is_some() {
             Scrollbar::hidden()
@@ -1789,14 +1793,18 @@ impl PdfWindow {
             self.toggle_thumbnails(),
         );
         let tabbed = self.tab_width.is_some();
-        let heading_width = (width * 0.24).clamp(126.0, 300.0);
+        let heading_width = (width * 0.20).clamp(126.0, 280.0);
         let page_label = viewer.page_label(viewer.current);
         let page_box = container(
             text_input("", self.page_input.as_deref().unwrap_or(&page_label))
                 .id(self.page_input_id.clone())
                 .on_input(Message::PageInputChanged)
                 .on_submit(Message::PageInputSubmitted)
-                .style(if tabbed { style::bare_field } else { style::outlined_field })
+                .style(if tabbed {
+                    style::bare_field
+                } else {
+                    style::outlined_field
+                })
                 .size(if tabbed { 12 } else { 16 })
                 .align_x(Center)
                 .padding(if tabbed { [1, 2] } else { [6, 4] })
@@ -1804,7 +1812,15 @@ impl PdfWindow {
         );
         let pages_label = crate::fl!("pdf-page-of", count = viewer.page_count());
         let pages_width = ui::font::measure(&pages_label, Type::BodyMedium).ceil();
-        let pages = ui::styled(pages_label, if tabbed { Type::LabelMedium } else { Type::BodyMedium }).style(style::on_surface_variant);
+        let pages = ui::styled(
+            pages_label,
+            if tabbed {
+                Type::LabelMedium
+            } else {
+                Type::BodyMedium
+            },
+        )
+        .style(style::on_surface_variant);
         let zoom = |glyph: Icon, label: String, zoom: Zoom| {
             component::tool(glyph, label, Some(Message::Viewer(PdfMessage::Zoom(zoom))))
         };
@@ -1893,6 +1909,37 @@ impl PdfWindow {
 
         use component::{DIVIDER_WIDTH, TOOL_WIDTH};
         // Each slot: its content, its width, and when it moves into "More", lowest first.
+        let panels = component::group([
+            component::toggle_tool(
+                Icon::Info,
+                crate::fl!("pdf-inspector"),
+                self.inspector.is_some(),
+                Message::ToggleInspector,
+            ),
+            component::toggle_tool(
+                Icon::SmartToy,
+                crate::fl!("assistant-title"),
+                self.assistant_shown,
+                Message::ToggleAssistant,
+            ),
+        ]);
+        let markup = component::toggle_tool(
+            Icon::EditDocument,
+            crate::fl!("pdf-markup"),
+            self.markup_bar,
+            Message::ToggleMarkupBar,
+        );
+        let mut hidden = Vec::new();
+        let panel_slot = if tabbed {
+            hidden.push(panels);
+            (markup, TOOL_WIDTH, Some(6))
+        } else {
+            (
+                component::group([panels, markup]),
+                DIVIDER_WIDTH + TOOL_WIDTH * 3.0 + 16.0,
+                Some(6),
+            )
+        };
         let mut slots: Vec<(Element<'a, Message>, f32, Option<u8>)> = vec![
             (
                 if self.tab_width.is_some() {
@@ -1918,22 +1965,37 @@ impl PdfWindow {
                     // languages.
                     let _reading = ui::dir::reading();
                     if tabbed {
-                        let title = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        let title = self
+                            .path
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned();
                         let location = row![
                             text("Page").size(12).style(style::on_surface_variant),
                             page_box,
                             pages
-                        ].spacing(2).align_y(Center);
+                        ]
+                        .spacing(2)
+                        .align_y(Center);
                         let heading = column![
-                            container(text(title.clone()).size(14).wrapping(text::Wrapping::None)).clip(true).width(Fill),
+                            container(text(title.clone()).size(14).wrapping(text::Wrapping::None))
+                                .clip(true)
+                                .width(Fill),
                             location
-                        ].spacing(1).width(heading_width);
+                        ]
+                        .spacing(1)
+                        .width(heading_width);
                         component::tip(heading, title)
                     } else {
                         row![page_box, pages].spacing(8).align_y(Center).into()
                     }
                 },
-                if tabbed { heading_width } else { 52.0 + pages_width + DIVIDER_WIDTH + 16.0 },
+                if tabbed {
+                    heading_width
+                } else {
+                    52.0 + pages_width + DIVIDER_WIDTH + 16.0
+                },
                 if tabbed { None } else { Some(9) },
             ),
             (
@@ -2008,30 +2070,7 @@ impl PdfWindow {
                 TOOL_WIDTH * 3.0 + 8.0,
                 Some(2),
             ),
-            (
-                component::group([
-                    component::toggle_tool(
-                        Icon::Info,
-                        crate::fl!("pdf-inspector"),
-                        self.inspector.is_some(),
-                        Message::ToggleInspector,
-                    ),
-                    component::toggle_tool(
-                        Icon::SmartToy,
-                        crate::fl!("assistant-title"),
-                        self.assistant_shown,
-                        Message::ToggleAssistant,
-                    ),
-                    component::toggle_tool(
-                        Icon::EditDocument,
-                        crate::fl!("pdf-markup"),
-                        self.markup_bar,
-                        Message::ToggleMarkupBar,
-                    ),
-                ]),
-                DIVIDER_WIDTH + TOOL_WIDTH * 3.0 + 16.0,
-                Some(6),
-            ),
+            panel_slot,
             // Made once the room left over is known.
             (space().into(), SEARCH_WIDTH, Some(SEARCH_SLOT_ORDER)),
             (
@@ -2062,7 +2101,6 @@ impl PdfWindow {
                 Some(8),
             ),
         ]);
-        let mut hidden = Vec::new();
         if tabbed {
             // Keep page layout, rotation, export, undo and settings in More.
             // Reuse the original controls so their shortcuts and menus agree.
@@ -2073,17 +2111,31 @@ impl PdfWindow {
             }
             hidden.extend(slots.drain(3..6).map(|(element, _, _)| element));
             let nav = component::group([
-                component::tool(Icon::ChevronLeft, crate::fl!("menu-previous-page"),
-                    (viewer.current > 0).then_some(Message::Viewer(PdfMessage::PreviousPage))),
-                component::tool(Icon::ChevronRight, crate::fl!("menu-next-page"),
-                    (viewer.current + 1 < viewer.page_count()).then_some(Message::Viewer(PdfMessage::NextPage))),
+                component::tool(
+                    Icon::ChevronLeft,
+                    crate::fl!("menu-previous-page"),
+                    (viewer.current > 0).then_some(Message::Viewer(PdfMessage::PreviousPage)),
+                ),
+                component::tool(
+                    Icon::ChevronRight,
+                    crate::fl!("menu-next-page"),
+                    (viewer.current + 1 < viewer.page_count())
+                        .then_some(Message::Viewer(PdfMessage::NextPage)),
+                ),
             ]);
-            let saved = self.bookmarks.iter().any(|mark| mark.page == viewer.current);
+            let saved = self
+                .bookmarks
+                .iter()
+                .any(|mark| mark.page == viewer.current);
             let bookmark = component::toggle_tool(
                 Icon::Bookmark,
-                if saved { crate::fl!("pdf-remove-bookmark") } else { crate::fl!("menu-bookmark") },
+                if saved {
+                    crate::fl!("pdf-remove-bookmark")
+                } else {
+                    crate::fl!("menu-bookmark")
+                },
                 saved,
-                Message::ToggleBookmark(viewer.current)
+                Message::ToggleBookmark(viewer.current),
             );
             slots.insert(2, (nav, TOOL_WIDTH * 2.0 + 4.0, Some(2)));
             slots.insert(4, (bookmark, TOOL_WIDTH, Some(1)));
@@ -2102,7 +2154,11 @@ impl PdfWindow {
             .iter()
             .map(|(_, width, order)| (*width, *order))
             .collect();
-        let room = if hidden.is_empty() { width } else { width - TOOL_WIDTH - component::TOOLBAR_GAP };
+        let room = if hidden.is_empty() {
+            width
+        } else {
+            width - TOOL_WIDTH - component::TOOLBAR_GAP
+        };
         let shown = component::fitting_slots(room, &widths);
         let search_slot = widths
             .iter()

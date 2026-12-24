@@ -6,7 +6,7 @@ use iced::widget::{
     button, column, container, keyed_column, mouse_area, opaque, row, scrollable, space, stack,
     text,
 };
-use iced::{Center, Color, Element, Fill, Shadow, Theme, Vector, border, mouse, window};
+use iced::{Center, Color, Element, Fill, Theme, border, mouse, window};
 use prev::pdf::window::{self as pdf, PdfWindow, Sidebar};
 use prev::ui::{self, Icon, component, icon, style};
 
@@ -25,11 +25,6 @@ fn surface(theme: &Theme) -> container::Style {
         border: border::color(p.background.strong.color)
             .width(1)
             .rounded(12),
-        shadow: Shadow {
-            offset: Vector::new(0.0, 5.0),
-            blur_radius: 18.0,
-            color: Color::BLACK.scale_alpha(0.16),
-        },
         ..Default::default()
     }
 }
@@ -308,11 +303,8 @@ impl Prev {
             let rail = container(panel).style(move |theme: &Theme| {
                 let mut rail = style::chrome(theme);
                 if width > RAIL {
-                    rail.shadow = Shadow {
-                        color: Color::BLACK.scale_alpha(0.12),
-                        offset: Vector::new(5.0, 1.0),
-                        blur_radius: 16.0,
-                    };
+                    rail.border =
+                        border::color(theme.extended_palette().background.strong.color).width(1);
                 }
                 rail
             });

@@ -1,10 +1,10 @@
 # PDF tabs
 
-Design proposal for [this fork](https://github.com/yszhengys/prev/tree/feature/pdf-tabs) · macOS on Apple Silicon and Windows x64
+Design study for [this fork](https://github.com/yszhengys/prev/tree/feature/pdf-tabs) · macOS on Apple Silicon and Windows x64
 
 Open a book, an exercise sheet and a solution set in one window. Move between them without losing the paragraph, search match or annotation in any of them. Keep the PDF page central, with the compact controls of Preview and the familiar tab behavior of a browser.
 
-[Interactive layout study](prev-tabs-study.html) · Download the HTML file and open it in a desktop browser. The study uses sample pages and starts with the tabs on the left to demonstrate hover. It remembers the last layout you chose. The native app is still in development.
+[Interactive layout study](prev-tabs-study.html) · Download the HTML file and open it in a desktop browser. The study uses sample pages and starts with the tabs on the left to demonstrate hover. It remembers the last layout you chose. For the native app, see the [desktop guide](Prev-Tabs.md) and [prerelease builds](https://github.com/yszhengys/prev/releases).
 
 ## Reading and navigation
 
@@ -63,7 +63,9 @@ Keep plain Tab and Shift+Tab for focus traversal. Preserve the existing fit shor
 4. **Connect the views.** Render only the selected viewer. Restore its scroll anchor, zoom mode, search selection, undo history and sidebar. Recompute the available page area when the layout changes. Reserve only the collapsed rail width, and handle hover as an overlay. Translate drop coordinates before forwarding them. Bound inactive render caches without evicting unsaved changes.
 5. **Integrate and package.** Add a backward-compatible layout preference in [settings.rs](../crates/prev-store/src/settings.rs). Wire [shortcuts](../crates/prev/src/shortcuts.rs) and the [Mac menus](../crates/prev/src/menu_macos.rs). Keep new source, documentation and default UI strings in English. Retain the existing localization infrastructure.
 
-## Acceptance checks
+## Manual acceptance checklist
+
+These scenarios describe the full design target. The beta uses one shared PDF window. The [desktop workflow](../.github/workflows/desktop-tabs.yml) exercises the cases encoded in [the viewer tests](../crates/prev/tests/tabbed_pdf.rs), [the interaction script](../scripts/test-desktop-x11.py) and [the package smoke tests](../scripts/test-desktop.py). Keep the remaining exploratory checks separate from the automated results.
 
 - [ ] Hide thumbnails with the toolbar icon and reopen them using the divider. Repeat in both tab layouts and on a narrow screen. Confirm the document, page, scroll anchor and zoom stay unchanged. Verify independent state across files and confirm that the small down chevron opens View without toggling thumbnails.
 
@@ -82,6 +84,6 @@ Keep plain Tab and Shift+Tab for focus traversal. Preserve the existing fit shor
 
 ## Build and scope
 
-Develop on `feature/pdf-tabs`. Keep `main` aligned with [upstream](https://github.com/scrambletools/prev). The reference revision is [5538135](https://github.com/scrambletools/prev/commit/5538135ab6a5af4cc2e42b7c8d24544f1a4bdea3). Use the existing [CI workflow](../.github/workflows/ci.yml) and compare against the [unmodified baseline](https://github.com/yszhengys/prev/actions/runs/51636159807). A baseline build does not validate tab behavior.
+Develop on `feature/pdf-tabs`. Keep `main` aligned with [upstream](https://github.com/scrambletools/prev). The reference revision is [5538135](https://github.com/scrambletools/prev/commit/5538135ab6a5af4cc2e42b7c8d24544f1a4bdea3). Use the [desktop workflow](../.github/workflows/desktop-tabs.yml) and compare against the [unmodified baseline](https://github.com/yszhengys/prev/actions/runs/51636159807). A baseline build does not validate tab behavior.
 
-Use development builds alongside stock prev. Keep the [upstream license](../LICENSE) and attribution. Session restore after quitting, tab groups, cross-window tab dragging, signing and public releases are separate decisions.
+Use development builds alongside stock prev. Keep the [upstream license](../LICENSE) and attribution. The public beta uses an ad hoc signature on macOS and an unsigned portable executable on Windows. Session restore after quitting, tab groups and cross-window tab dragging are outside the beta scope.

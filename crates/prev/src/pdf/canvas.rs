@@ -27,6 +27,7 @@ pub struct PageCanvas<'a, Message> {
     on_message: Box<dyn Fn(PdfMessage) -> Message + 'a>,
     /// Page background, black in slideshow.
     backdrop: Option<Color>,
+    flat: bool,
 }
 
 impl<'a, Message> PageCanvas<'a, Message> {
@@ -35,7 +36,15 @@ impl<'a, Message> PageCanvas<'a, Message> {
             viewer,
             on_message: Box::new(on_message),
             backdrop: None,
+            flat: false,
         }
+    }
+
+    /// Avoid accumulating the page shadow outside the damage rectangle
+    /// when software rendering redraws only a sliding sidebar.
+    pub fn flat(mut self) -> Self {
+        self.flat = true;
+        self
     }
 
     pub fn backdrop(mut self, color: Color) -> Self {
@@ -377,7 +386,7 @@ impl<Message> Widget<Message, Theme, iced::Renderer> for PageCanvas<'_, Message>
         // Previews and tiles share the linear filter: iced batches images by
         // filter method, which would otherwise reorder them.
         for &(page, page_rect) in &pages {
-            let shadow = if self.backdrop.is_some() {
+            let shadow = if self.flat || self.backdrop.is_some() {
                 Shadow::default()
             } else {
                 crate::ui::elevation::shadow(&crate::ui::Scheme::of(theme), 2)

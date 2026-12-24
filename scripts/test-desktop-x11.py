@@ -165,9 +165,19 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(0.6)
         restored = capture("retracted", False)
         assert all(abs(a - b) <= 2 for a, b in zip(page_bounds(restored), original))
-        print("PASS hover and retract without reflow")
+        for state in (collapsed, expanded, restored):
+            assert min(state.getpixel((740, 442))[:3]) >= 245, "Page darkened while hovering"
+        print("PASS hover and retract without reflow or dimming")
         click(122, 26)
         capture("menu")
+        key("Escape")
+        move(22, 25)
+        wait_for(lambda: (page_bounds(frame()) or (0,))[0] >= 260, "Rail reopened", 15)
+        click(80, 25)
+        title("Analysis.pdf")
+        move(650, 420)
+        wait_for(lambda: color_count(frame().crop((350, 100, 900, 410)), 2) > 3000,
+                 "Mouse selection displayed the other PDF", 15)
     except Exception:
         if "win" in globals() and process.poll() is None:
             capture("failed")
