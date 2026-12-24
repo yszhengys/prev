@@ -1,0 +1,72 @@
+name: Apple Silicon build retry
+
+# Use a separate runner when the macOS queue times out before assignment.
+# This job only reads code, always from the exact desktop test revision.
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['.github/workflows/apple-silicon-retry.yml']
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+  SOURCE: '0f6f8386013ec9753e70491479450b93fe86bbc6'
+  DESKTOP_RUN: '51655880676'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Check the desktop tests for the source revision
+        run: |
+          gh api "repos/$GH_REPO/actions/runs/$DESKTOP_RUN/jobs" > jobs.json
+          jq -e --arg sha "$SOURCE" 'any(.jobs[]; .name == "check" and .head_sha == $sha and .conclusion == "success")' jobs.json
+          id=$(jq -r '.jobs[] | select(.name == "macos") | .id' jobs.json)
+          gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' || true
+
+  macos:
+    needs: verify
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Verify the checkout and architecture
+        run: |
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(uname -m)" = arm64
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: arm64
+          cache-on-failure: true
+      - name: libclang for bindgen
+        run: echo "LIBCLANG_PATH=$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib" >>"$GITHUB_ENV"
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+      - name: Package and verify the Apple Silicon app
+        run: |
+          packaging/macos/bundle.sh --arch arm64 --dmg
+          app="target/macos/Prev Tabs.app"
+          codesign --verify --deep --strict "$app"
+          python3 scripts/test-desktop.py "$app/Contents/MacOS/prev"
+          "$app/Contents/MacOS/prev" --version
+          [ "$(lipo -archs "$app/Contents/MacOS/prev")" = arm64 ]
+          hdiutil verify target/macos/*.dmg
+          mkdir -p packages
+          mv target/macos/*.dmg packages/Prev-Tabs-macOS-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Prev-Tabs-macOS-arm64
+          path: packages/*.dmg
+          if-no-files-found: error
