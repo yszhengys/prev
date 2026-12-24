@@ -1830,7 +1830,11 @@ impl Prev {
 
     pub fn title(&self, id: window::Id) -> String {
         let id = self.active_id(id);
-        if self.windows.get(&id).is_some_and(|window| matches!(window.content, Content::Start)) {
+        if self
+            .windows
+            .get(&id)
+            .is_some_and(|window| matches!(window.content, Content::Start))
+        {
             return "Prev Tabs".to_owned();
         }
         let title = self.base_title(id);

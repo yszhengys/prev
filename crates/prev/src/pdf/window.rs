@@ -1633,7 +1633,11 @@ impl PdfWindow {
                     empty()
                 };
                 let content = iced::widget::column![
-                    strip.take().unwrap_or_else(empty),
+                    if let Some(strip) = strip.take() {
+                        container(strip).padding(iced::Padding::new(0.0).top(top)).into()
+                    } else {
+                        empty()
+                    },
                     iced::widget::stack![base, overlay]
                 ]
                 .height(Fill);
@@ -1784,20 +1788,23 @@ impl PdfWindow {
             self.sidebar == Some(Sidebar::Thumbnails),
             self.toggle_thumbnails(),
         );
+        let tabbed = self.tab_width.is_some();
+        let heading_width = (width * 0.24).clamp(126.0, 300.0);
         let page_label = viewer.page_label(viewer.current);
         let page_box = container(
             text_input("", self.page_input.as_deref().unwrap_or(&page_label))
                 .id(self.page_input_id.clone())
                 .on_input(Message::PageInputChanged)
                 .on_submit(Message::PageInputSubmitted)
-                .style(style::outlined_field)
+                .style(if tabbed { style::bare_field } else { style::outlined_field })
+                .size(if tabbed { 12 } else { 16 })
                 .align_x(Center)
-                .padding([6, 4])
-                .width(52),
+                .padding(if tabbed { [1, 2] } else { [6, 4] })
+                .width(if tabbed { 34 } else { 52 }),
         );
         let pages_label = crate::fl!("pdf-page-of", count = viewer.page_count());
         let pages_width = ui::font::measure(&pages_label, Type::BodyMedium).ceil();
-        let pages = ui::styled(pages_label, Type::BodyMedium).style(style::on_surface_variant);
+        let pages = ui::styled(pages_label, if tabbed { Type::LabelMedium } else { Type::BodyMedium }).style(style::on_surface_variant);
         let zoom = |glyph: Icon, label: String, zoom: Zoom| {
             component::tool(glyph, label, Some(Message::Viewer(PdfMessage::Zoom(zoom))))
         };
@@ -1910,10 +1917,24 @@ impl PdfWindow {
                     // the page box is on the right in right to left
                     // languages.
                     let _reading = ui::dir::reading();
-                    row![page_box, pages].spacing(8).align_y(Center).into()
+                    if tabbed {
+                        let title = self.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                        let location = row![
+                            text("Page").size(12).style(style::on_surface_variant),
+                            page_box,
+                            pages
+                        ].spacing(2).align_y(Center);
+                        let heading = column![
+                            container(text(title.clone()).size(14).wrapping(text::Wrapping::None)).clip(true).width(Fill),
+                            location
+                        ].spacing(1).width(heading_width);
+                        component::tip(heading, title)
+                    } else {
+                        row![page_box, pages].spacing(8).align_y(Center).into()
+                    }
                 },
-                52.0 + pages_width + DIVIDER_WIDTH + 16.0,
-                Some(9),
+                if tabbed { heading_width } else { 52.0 + pages_width + DIVIDER_WIDTH + 16.0 },
+                if tabbed { None } else { Some(9) },
             ),
             (
                 component::group([
@@ -2041,6 +2062,32 @@ impl PdfWindow {
                 Some(8),
             ),
         ]);
+        let mut hidden = Vec::new();
+        if tabbed {
+            // Keep page layout, rotation, export, undo and settings in More.
+            // Reuse the original controls so their shortcuts and menus agree.
+            for (index, (element, _, _)) in slots.drain(8..).enumerate() {
+                if !(index + 8 == undo_slot && self.markup_bar) {
+                    hidden.push(element);
+                }
+            }
+            hidden.extend(slots.drain(3..6).map(|(element, _, _)| element));
+            let nav = component::group([
+                component::tool(Icon::ChevronLeft, crate::fl!("menu-previous-page"),
+                    (viewer.current > 0).then_some(Message::Viewer(PdfMessage::PreviousPage))),
+                component::tool(Icon::ChevronRight, crate::fl!("menu-next-page"),
+                    (viewer.current + 1 < viewer.page_count()).then_some(Message::Viewer(PdfMessage::NextPage))),
+            ]);
+            let saved = self.bookmarks.iter().any(|mark| mark.page == viewer.current);
+            let bookmark = component::toggle_tool(
+                Icon::Bookmark,
+                if saved { crate::fl!("pdf-remove-bookmark") } else { crate::fl!("menu-bookmark") },
+                saved,
+                Message::ToggleBookmark(viewer.current)
+            );
+            slots.insert(2, (nav, TOOL_WIDTH * 2.0 + 4.0, Some(2)));
+            slots.insert(4, (bookmark, TOOL_WIDTH, Some(1)));
+        }
         // The window's own buttons end the bar, after More.
         let window_buttons = ui::window_buttons(
             self.fullscreen,
@@ -2055,7 +2102,8 @@ impl PdfWindow {
             .iter()
             .map(|(_, width, order)| (*width, *order))
             .collect();
-        let shown = component::fitting_slots(width, &widths);
+        let room = if hidden.is_empty() { width } else { width - TOOL_WIDTH - component::TOOLBAR_GAP };
+        let shown = component::fitting_slots(room, &widths);
         let search_slot = widths
             .iter()
             .position(|(_, order)| *order == Some(SEARCH_SLOT_ORDER));
@@ -2069,7 +2117,7 @@ impl PdfWindow {
             .filter(|(_, shown)| **shown)
             .map(|((width, _), _)| width + component::TOOLBAR_GAP)
             .sum();
-        let more = if shown.contains(&false) {
+        let more = if !hidden.is_empty() || shown.contains(&false) {
             TOOL_WIDTH + component::TOOLBAR_GAP
         } else {
             0.0
@@ -2083,11 +2131,10 @@ impl PdfWindow {
         }
         // The right side: page tools, then the panels, set apart from the
         // page tools while both are shown.
-        let right = 5;
-        let page_tools = right;
-        let page_tools_shown = shown[page_tools];
+        let right = if tabbed { 2 } else { 5 };
+        let page_tools = 5;
+        let page_tools_shown = !tabbed && shown[page_tools];
         let mut bar = crate::line![].spacing(8).align_y(Center);
-        let mut hidden = Vec::new();
         for (index, ((element, _, _), shown)) in slots.into_iter().zip(shown).enumerate() {
             // Page tools, the markup button and search bar sit on the right.
             if index == right {
@@ -2105,7 +2152,7 @@ impl PdfWindow {
             }
             bar = bar.push(element);
             // Open and the page number end with a divider.
-            if index < 2 {
+            if index == 0 || (index == 1 && !tabbed) {
                 bar = bar.push(component::toolbar_divider());
             }
         }

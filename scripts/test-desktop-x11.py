@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from PIL import ImageGrab
+from PIL import ImageChops, ImageGrab
 
 helpers = runpy.run_path(str(Path(__file__).with_name("test-desktop.py")))
 wait_for = helpers["wait_for"]
@@ -77,6 +77,13 @@ def color_count(image, i):
                for c in image.convert("RGB").getdata())
 
 
+def page_bounds(img):
+    # The first page of Mechanics has a distinctive red banner. Measure
+    # its extent rather than comparing antialiasing in preview and full tiles.
+    red, green, _ = img.crop((0, 110, img.width, 410)).convert("RGB").split()
+    return ImageChops.subtract(red, green).point(lambda c: 255 if c > 85 else 0).getbbox()
+
+
 def start(side):
     global process, win
     config.write_text(f'language = "en"\npdf-tabs-left = {str(side).lower()}\nanimations = true\n')
@@ -113,7 +120,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert color_count(first, 0) > 3000, "Mechanics page not rendered"
         key("ctrl+Tab")
         title("Analysis.pdf")
-        key("ctrl+alt+2")
+        click(28, 27)
         wait_for(lambda: color_count(frame().crop((0, 125, 254, 740)), 2) > 500, "Thumbnails rendered", 18)
         time.sleep(2)
         thumbs = capture("thumbnails")
@@ -127,6 +134,10 @@ with tempfile.TemporaryDirectory() as tmp:
         title("Analysis.pdf")
         wait_for(lambda: color_count(frame().crop((0, 125, 254, 740)), 2) > 500, "Thumbnail state restored", 18)
         assert color_count(capture("restored", False).crop((0, 125, 270, 765)), 2) > 500
+        click(277, thumbs.height // 2 + 48)
+        wait_for(lambda: color_count(frame().crop((28, 145, 62, 690)), 2) < 150, "Edge collapsed thumbnails", 12)
+        click(7, thumbs.height // 2 + 48)
+        wait_for(lambda: color_count(frame().crop((28, 145, 62, 690)), 2) > 500, "Edge reopened thumbnails", 12)
         key("ctrl+alt+2")
         key("ctrl+w")
         title("Algebra.pdf")
@@ -139,16 +150,21 @@ with tempfile.TemporaryDirectory() as tmp:
         stop()
         start(True)
         collapsed = capture("left")
+        original = page_bounds(collapsed)
+        assert original and original[0] < 200
         move(22, 50)
-        wait_for(lambda: frame().crop((64, 100, 235, 600)).tobytes() != collapsed.crop((64, 100, 235, 600)).tobytes(), "Rail appeared", 8)
-        time.sleep(2)
+        wait_for(lambda: (page_bounds(frame()) or (0,))[0] >= 260, "Rail fully expanded", 15)
+        time.sleep(0.6)
         expanded = capture("expanded")
-        assert expanded.crop((64, 100, 235, 600)).tobytes() != collapsed.crop((64, 100, 235, 600)).tobytes()
-        assert expanded.crop((300, 140, 1070, 710)).tobytes() == collapsed.crop((300, 140, 1070, 710)).tobytes()
+        visible = page_bounds(expanded)
+        print("Banner bounds", original, visible, flush=True)
+        assert visible and 260 <= visible[0] <= 270
+        assert all(abs(a - b) <= 2 for a, b in zip(visible[1:], original[1:]))
         move(640, 470)
-        time.sleep(2)
+        wait_for(lambda: abs((page_bounds(frame()) or (0,))[0] - original[0]) <= 2, "Rail retracted", 15)
+        time.sleep(0.6)
         restored = capture("retracted", False)
-        assert restored.crop((65, 100, 250, 680)).tobytes() == collapsed.crop((65, 100, 250, 680)).tobytes()
+        assert all(abs(a - b) <= 2 for a, b in zip(page_bounds(restored), original))
         print("PASS hover and retract without reflow")
         click(122, 26)
         capture("menu")

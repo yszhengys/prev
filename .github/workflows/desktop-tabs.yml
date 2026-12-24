@@ -138,7 +138,15 @@ jobs:
           if ($version.ExitCode -ne 0) { throw "prev failed to start" }
           python scripts/test-desktop.py dist/prev.exe
           if ($LASTEXITCODE -ne 0) { throw "PDF startup check failed" }
-          Copy-Item LICENSE dist/
+          New-Item -ItemType Directory -Force dist/licenses | Out-Null
+          Copy-Item LICENSE, docs/Prev-Tabs.md dist/
+          Copy-Item crates/prev/assets/fonts/*.txt dist/licenses/
+          foreach ($library in @("libheif", "libde265", "aom")) {
+            $notice = "vcpkg_installed/x64-windows-prev/share/$library/copyright"
+            if (Test-Path -LiteralPath $notice) {
+              Copy-Item -LiteralPath $notice -Destination "dist/licenses/$library.txt"
+            }
+          }
           New-Item -ItemType Directory -Force packages | Out-Null
           Compress-Archive -Path dist/* -DestinationPath packages/Prev-Tabs-Windows-x64.zip
       - uses: actions/upload-artifact@v4

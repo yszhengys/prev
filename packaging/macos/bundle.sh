@@ -155,6 +155,9 @@ plutil -lint "$app/Contents/Info.plist" >/dev/null
 # has been built for this kind of Mac (the release does); else, for a
 # build on this Mac only, Homebrew's, with the libraries it needs.
 licenses="$app/Contents/Resources/licenses"
+mkdir -p "$licenses"
+cp "$root/LICENSE" "$root/crates/prev/assets/fonts/"*.txt "$licenses/"
+cp "$root/docs/Prev-Tabs.md" "$app/Contents/Resources/"
 libheif="$root/target/libheif/$arch"
 if [ -e "$libheif/lib/libheif.1.dylib" ]; then
     cp "$libheif/lib/libheif.1.dylib" "$app/Contents/Frameworks/"
