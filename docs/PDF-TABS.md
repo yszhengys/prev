@@ -4,18 +4,36 @@ Design proposal for [this fork](https://github.com/yszhengys/prev/tree/feature/p
 
 Open a book, an exercise sheet and a solution set in one window. Move between them without losing the paragraph, search match or annotation in any of them. Keep the PDF page central, with the compact controls of Preview and the familiar tab behavior of a browser.
 
+[Interactive layout study](prev-tabs-study.html) · Download the HTML file and open it in a desktop browser. The study uses sample pages and starts with the tabs on the left to demonstrate hover. It remembers the last layout you chose. The native app is still in development.
+
 ## Reading and navigation
 
 | Action | Expected behavior |
 | --- | --- |
 | Open several PDFs | Keep the selection order. Open one tab per file in the originating window. Finder, Explorer and command-line opens target the last focused PDF window, creating one when needed. |
 | Open a file again | Focus its existing tab, even in another window. Compare canonical paths. Distinguish identically named files using their parent folders. |
-| Select Top or Left in View | Move the same tabs immediately. Keep the active file, order and reading position. Remember the layout across launches. Top is the initial default. |
+| View → Tab Position | Choose Top or Left. The same tabs move immediately. Keep the active file, order, reading position and zoom. Remember the layout across launches. Keep Top as the first-run default for the desktop app. |
 | Open from the tab bar | The plus button opens a multi-file picker. Dropping files on the bar opens tabs. Canceling the picker leaves the window alone. |
 | Drag within the bar | Reorder tabs without changing the active document. Keep the active tab visible when the list overflows. |
 | Close a tab | Close only the chosen document. Prefer the tab to its right, then the one to its left. Closing a background tab leaves the selection alone. Closing the last tab returns to the start view. |
 
-The top strip sits above the document toolbar and scrolls horizontally. The left list can collapse and scroll vertically. File tabs stay distinct from page thumbnails, the outline, notes and bookmarks. In narrow windows, collapse the file list before obscuring the page. Keep the existing drop behavior inside the PDF canvas and thumbnail pane. Use system colors, a visible keyboard focus ring and an accessible name for each close button.
+## Window layout
+
+Use a single compact toolbar in the style of macOS Preview. Place a sidebar icon with a small chevron beside the window controls, followed by the document title and a quiet page count. Group navigation, zoom, bookmark and search controls on the trailing side. Use monochrome icons, system colors, restrained selection highlights and a neutral background around the white page.
+
+The sidebar button opens **View**. Put **Thumbnails** and **Tab Position** in this popover. Mirror the two checked position choices in the native View menu and on right-clicking the tab bar. Keep position controls out of the permanent toolbar. Thumbnails navigate pages within the current document. File tabs switch documents. Keep both available independently.
+
+### Left tabs
+
+- Reserve a narrow rail along the left edge, about 54 logical pixels wide. Show a distinct document icon for every file, a visible active indicator and an add button. Keep rows aligned in both states.
+- After a 90 ms hover, expand the rail over the adjacent content to about 264 logical pixels, capped by the available window width. Show the filename, current page, zoom and close button. Leave a path to the reading area on small screens.
+- Start a 220 ms grace period when the pointer leaves. Re-entry cancels the pending collapse. Ignore brief pointer crossings. Keep the rail open during tab drags, keyboard navigation and an open file picker. Escape dismisses the expanded rail. Touch users can tap the rail and tap outside to collapse it.
+- Keep the PDF viewport and thumbnail pane fixed throughout. Never trigger a fit-width recalculation just because the rail expands. The overlay owns pointer events within its visible bounds. Do not pass a file drop through it to the page underneath.
+- Animate the overlay width in about 165 ms and honor reduced motion. Support keyboard focus, arrow navigation, accessible labels and vertical scrolling when tabs overflow. A click alone must not pin the panel open.
+
+### Top tabs
+
+Place the horizontal strip below the unified toolbar. Keep the active tab visible, let overflowing tabs scroll and keep the add button accessible. Preserve document state when switching between layouts.
 
 ## Keyboard defaults
 
@@ -33,10 +51,14 @@ Keep plain Tab and Shift+Tab for focus traversal. Preserve the existing fit shor
 1. **Isolate document state.** Start in [app.rs](../crates/prev/src/app.rs). Introduce a PDF tab collection with stable, non-reused IDs, an ordered list and a selected ID. Retain one [PdfWindow](../crates/prev/src/pdf/window.rs) per tab. Keep window geometry and OS handles on the host window. Leave the image, SVG, text and Markdown paths intact.
 2. **Route work to its owner.** Carry the window and tab IDs on asynchronous messages, drag sources and delayed effects. Dispatch user commands to the selected tab. Deliver loads, searches, renders, saves and assistant responses to their originating document, even after a switch or reorder. Discard late results for closed IDs. Never retarget a pending edit or tool call to another file.
 3. **Protect edits.** Track pending writes per document. On tab close, window close or quit, flush pending edits and wait for the final result. Keep failed saves visible and recoverable. Do not allow a stale save to clear a newer edit. Avoid a second writable copy during close and reopen.
-4. **Connect the views.** Render only the selected viewer. Restore its scroll anchor, zoom mode, search selection, undo history and sidebar. Recompute the available page area and translate drop coordinates when the strip moves. Bound inactive render caches without evicting unsaved changes.
+4. **Connect the views.** Render only the selected viewer. Restore its scroll anchor, zoom mode, search selection, undo history and sidebar. Recompute the available page area when the layout changes. Reserve only the collapsed rail width, and handle hover as an overlay. Translate drop coordinates before forwarding them. Bound inactive render caches without evicting unsaved changes.
 5. **Integrate and package.** Add a backward-compatible layout preference in [settings.rs](../crates/prev-store/src/settings.rs). Wire [shortcuts](../crates/prev/src/shortcuts.rs) and the [Mac menus](../crates/prev/src/menu_macos.rs). Keep new source, documentation and default UI strings in English. Retain the existing localization infrastructure.
 
 ## Acceptance checks
+
+- [ ] Hover over the collapsed rail and move across the expanded rows, then return to the page. Verify that the filename and close button appear, the panel retracts and page bounds, scroll, zoom and selection stay fixed.
+- [ ] Verify that brief crossings do not open the panel and brief exits do not close it. Check keyboard focus, drag outside the panel, touch dismissal, reduced motion and Escape.
+- [ ] Verify that no permanent Top or Left switch is visible. Choose both layouts from View and from the tab context menu. Reopen the app and check the saved choice.
 
 - [ ] Open three PDFs at once. At 150% on page 12 of A, switch to page 3 of B at fit width, move the tabs to the left, reorder them and return to A. The same paragraph and zoom are visible.
 - [ ] Reopen A from the OS, then open a different file with the same name. Only the second operation adds a tab.

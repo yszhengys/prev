@@ -1,0 +1,595 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>prev · PDF tabs</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{
+ color-scheme:light;--ink:#222327;--mid:#50535a;--muted:#70757c;--bg:#d8dade;--bar:#f7f7f8;
+ --pane:#eceef1;--paper:#fff;--line:#1721351a;--tint:#006ee6;--active:#007aff1b;
+ --hover:#1822390d;--bubble:#ffffffec;--glass:#f6f7faed;--shadow:0 1px 3px #131d3012,0 0 0 .5px #15203316;
+ --menu:#fbfbfcef;--stage:#c1cad6;--light:#e7ebef;--rail:54px;--row:50px;
+ font:13px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,sans-serif;
+}
+:root.night{
+ color-scheme:dark;--ink:#f8f8fa;--mid:#d6d7d9;--muted:#b4b6ba;--bg:#222325;--bar:#343538;
+ --pane:#2e3033;--line:#ffffff1f;--tint:#70b7ff;--active:#3793ff45;--hover:#ffffff15;
+ --bubble:#494b4f;--glass:#34363aee;--menu:#35363aef;--shadow:0 1px 4px #0002,0 0 0 .5px #fff2;
+ --stage:#181a20;--light:#434a57;
+}
+body{margin:0;overflow:hidden;background:linear-gradient(140deg,var(--light),var(--stage));color:var(--ink)}
+button,input{font:inherit;color:inherit}
+button{border:0;margin:0;padding:0;cursor:pointer;background:none;display:inline-flex;justify-content:center;align-items:center;gap:6px;flex:none;white-space:nowrap;border-radius:8px;user-select:none}
+button:disabled{opacity:.33;cursor:default}
+button:enabled:hover{background:var(--hover)}
+button:enabled:active{background:var(--active)}
+button:focus-visible,[tabindex]:focus-visible,input:focus-visible{outline:2.5px solid var(--tint);outline-offset:-2px}
+button[aria-expanded=true]{background:var(--active);color:var(--tint)}
+svg{display:block;flex:none}
+#study{width:100vw;height:100vh;height:100dvh;padding:clamp(9px,2.6vh,27px) clamp(10px,2.2vw,38px)}
+#app{max-width:1780px;height:100%;margin:auto;position:relative;display:flex;flex-direction:column;overflow:hidden;border-radius:19px;background:var(--bg);border:.5px solid #18213825;box-shadow:0 14px 45px #111e3626,0 2px 6px #0002}
+#toolbar,.group,.traffic,#osControls,.file,.tabIcon,.mini,#viewBody,.findRow,.docmark,.sampleRow,.menuRow{display:flex;align-items:center}
+#toolbar{background:var(--bar);padding:0 16px 0 19px;min-height:62px;gap:12px;flex:none;border-bottom:1px solid var(--line);user-select:none}
+.traffic{gap:8px;margin-right:6px}
+.traffic i{width:12px;height:12px;border:1px solid #00000013;border-radius:50%;background:#ff5f57}
+.traffic i:nth-child(2){background:#ffbd2e}.traffic i:nth-child(3){background:#28c840}
+#osControls{display:none}.windows .traffic{display:none}.windows #osControls{display:flex;gap:24px;margin-left:6px}
+.windows #app{border-radius:9px}.windows #toolbar{padding-left:12px}
+.group{height:35px;border-radius:99px;padding:2px;position:relative;gap:0;background:var(--bubble);color:var(--mid);box-shadow:var(--shadow);flex-shrink:0}
+.group>button{height:31px;min-width:34px;padding-inline:7px;border-radius:99px}
+.group #view{padding-inline:11px 9px;gap:5px}
+#view svg+svg{color:var(--muted)}
+#heading{display:flex;align-items:center;min-width:0;gap:8px;flex:1;padding-right:4px}
+#heading>div{min-width:0}
+#title,#counter{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#title{font-weight:630;font-size:13.5px;letter-spacing:-.17px}
+#counter{font-size:11.5px;color:var(--muted);line-height:1.35;margin-top:1px;font-variant-numeric:tabular-nums}
+#scale{font-size:12px;letter-spacing:.1px;font-variant-numeric:tabular-nums;min-width:48px;color:var(--mid)}
+#bookmark[aria-pressed=true]{color:var(--tint)}
+#bookmark[aria-pressed=true] path{fill:currentColor}
+#findBox{font-size:13px;min-width:110px;width:clamp(110px,14vw,238px);justify-content:flex-start;color:var(--muted);padding:0 12px;gap:6px}
+#findBox:hover{color:var(--ink)}
+#inside{display:flex;flex-direction:column;flex:1;min-height:0;position:relative}
+#inside.left{flex-direction:row;padding-left:var(--rail)}
+#strip{background:var(--pane);display:flex;min-width:0;flex:none;border-bottom:1px solid var(--line);padding:4px 7px;user-select:none;position:relative;align-items:center;gap:5px;z-index:4}
+#tabs{min-width:0;display:flex;overflow:auto;gap:3px;scrollbar-width:none;overscroll-behavior:contain}
+#tabs::-webkit-scrollbar{display:none}
+#strip:not(.side) #tabs{flex:1}
+.file{height:31px;min-width:140px;flex:1;position:relative;border-radius:8px;cursor:pointer;color:var(--mid);overflow:hidden;touch-action:pan-x}
+.file:hover{background:var(--hover)}
+.file.active,.file.active:hover{background:var(--bubble);box-shadow:var(--shadow);color:var(--ink)}
+.selectTab{flex:1;min-width:0;height:100%;justify-content:center;padding:0 5px 0 9px;gap:9px;font-weight:480}
+.selectTab:enabled:hover,.selectTab:enabled:active{background:transparent}
+.file.active .selectTab{font-weight:600}
+.label{display:block;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
+.progress{display:none;font-weight:400;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.closeTab{width:22px;height:22px;margin:0 6px 0 2px;color:var(--mid);border-radius:6px;opacity:.68}
+.closeTab:hover,.closeTab:focus-visible{opacity:1}
+.tabIcon{width:18px;justify-content:center;flex:none}
+.tabIcon svg{filter:drop-shadow(0 .7px .7px #0002);height:19px;width:16px}
+.file.over{box-shadow:inset 3px 0 0 var(--tint)}
+.file.moving{opacity:.50}
+#add{height:30px;width:32px;color:var(--mid);flex:none;border-radius:8px}
+#add span{display:none}
+.left #strip{
+ position:absolute;top:0;left:0;bottom:0;align-items:stretch;flex-direction:column;
+ width:var(--rail);padding:9px 6px;overflow:hidden;border:0;border-right:1px solid var(--line);
+ background:var(--glass);-webkit-backdrop-filter:blur(24px) saturate(150%);backdrop-filter:blur(24px) saturate(150%);
+ transition:width 165ms cubic-bezier(.22,.74,.28,1),box-shadow 160ms,border-radius 160ms;
+}
+.left #strip.expanded{width:min(264px,calc(100vw - 32px));border-radius:0 15px 15px 0;box-shadow:4px 0 18px #00000016,1px 0 1px #0d193010}
+.left #tabs{gap:4px;flex-direction:column;overflow-x:hidden;overflow-y:auto;flex:0 1 auto;min-height:0}
+.left .file{flex:0 0 var(--row);min-width:0;height:var(--row);width:100%;touch-action:pan-y;border-radius:10px}
+.left .active{background:var(--active);box-shadow:none;color:var(--ink)}
+.left .active:hover{background:var(--active);box-shadow:none}
+.left .active:before{content:"";background:var(--tint);width:3px;border-radius:0 6px 6px 0;position:absolute;left:0;top:14px;bottom:14px}
+.left .file.over{box-shadow:inset 0 3px var(--tint)}
+.left .selectTab{justify-content:flex-start;padding:0;gap:3px}
+.left .progress{display:block;margin-top:2px}
+.left .tabIcon,#add .plus{width:calc(var(--rail) - 13px);flex:none;display:grid;place-items:center}
+.left .tabIcon svg{width:24px;height:30px}
+.left .file .label,.left .file .closeTab,.left #add span{opacity:0;visibility:hidden;pointer-events:none;transition:opacity 75ms,visibility 75ms}
+.left #strip:not(.expanded) .closeTab{position:absolute;right:0}
+.left #strip.expanded .label,.left #strip.expanded .closeTab,.left #strip.expanded #add span{opacity:1;visibility:visible;pointer-events:auto;transition:opacity 90ms 50ms}
+.left #add{justify-content:flex-start;width:100%;height:36px;gap:4px;overflow:hidden;margin-top:1px}
+.left #add span{display:inline;font-weight:500;font-size:12.5px}
+.left #add:before{content:"";position:absolute;transform:translateY(-20px);height:1px;width:calc(100% - 16px);background:var(--line)}
+#viewBody{align-items:stretch;min-height:0;min-width:0;flex:1;position:relative}
+#pages{width:clamp(132px,14.5vw,195px);flex:none;background:var(--pane);border-right:1px solid var(--line);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:17px 0 20px;z-index:1}
+#pages button{margin:0 0 10px;width:100%;display:flex;flex-direction:column;gap:9px;height:auto;position:relative;padding-top:6px;color:var(--mid);font-size:11px;cursor:pointer}
+#pages button:enabled:hover{background:none}
+#pages button:enabled:hover .mini{box-shadow:0 2px 6px #0002,0 0 0 2px var(--line)}
+#pages .num{padding:2px 7px;border-radius:7px;font-weight:530}
+#pages button[aria-current=true] .num{background:var(--tint);color:white}
+#pages button[aria-current=true] .mini{outline:3px solid var(--tint);outline-offset:2px}
+.mini{width:61%;aspect-ratio:1/1.31;box-shadow:0 1px 5px #0002,0 0 0 .5px #0001;pointer-events:none;color:#1c222b;background:#fff;display:block;overflow:hidden;border-radius:2px;position:relative;container-type:inline-size}
+.mini:after{position:absolute;content:"";inset:0}
+.mini.flag:after{inset:0 8% auto auto;width:11%;height:15%;background:#0676e1;clip-path:polygon(0 0,100% 0,100% 100%,50% 72%,0 100%)}
+#viewport{overflow:auto;overscroll-behavior:contain;position:relative;min-width:0;flex:1;min-height:0;padding:22px 28px 45px;scrollbar-width:thin;scrollbar-color:#84899199 transparent}
+#paper{max-width:none;min-width:250px;margin:auto;background:#fff;color:#191b1e;box-shadow:0 2px 7px #10192721,0 0 0 .5px #1c202d38;container-type:inline-size}
+.docmark{font:600 1.55cqw/1.25 system-ui;letter-spacing:.13em;text-transform:uppercase;border-bottom:.12cqw solid #343943;justify-content:space-between;padding-bottom:1.8cqw;margin-bottom:5.8cqw}
+.sheet article{padding:8.2cqw 10cqw 7cqw;display:flex;flex-direction:column;min-height:131cqw;font:2.56cqw/1.65 Georgia,"Times New Roman",serif}
+.sheet p{margin:1.4cqw 0}.sheet h1{font-size:5.15cqw;letter-spacing:-.04em;margin:0 0 2.5cqw;line-height:1.12;font-weight:500}
+.sheet h2{font-size:3cqw;line-height:1.2;margin:4cqw 0 .8cqw}.sheet .formula{font-size:3.25cqw;font-style:italic;text-align:center;margin:2.4cqw 0}
+.sheet figure{margin:2cqw auto 1.8cqw;width:94%}.sheet figure svg{width:100%;height:auto}
+.sheet figcaption{font-size:1.97cqw;color:#464d59;text-align:center;font-style:italic;margin-top:1.2cqw}
+.sheet footer{text-align:center;font-size:2.1cqw;margin-top:auto;padding-top:6cqw}
+.sheet mark{background:#ffe285;color:inherit;border-radius:2px}
+.mini article{text-align:left;white-space:normal;overflow:hidden}
+
+#empty{min-height:100%;display:grid;justify-items:center;align-content:center;gap:12px;color:var(--mid)}
+#empty strong{font-size:19px;font-weight:590}
+#choose{background:var(--bubble);color:var(--tint);padding:8px 16px;box-shadow:var(--shadow);border-radius:20px}
+.popover{position:fixed;z-index:12;background:var(--menu);-webkit-backdrop-filter:blur(22px);backdrop-filter:blur(22px);border-radius:16px;width:min(262px,95vw);padding:5px;border:1px solid var(--line);box-shadow:0 9px 30px #14192822,0 2px 5px #1111;max-height:calc(100dvh - 16px);overflow:auto}
+.popover h2{font-size:11px;color:var(--muted);margin:7px 12px 5px;font-weight:560}
+.menuRow,.sampleRow{width:100%;gap:6px;justify-content:flex-start;font-size:13px;height:31px;padding:0 8px}
+.menuRow .check{width:18px;color:var(--tint);display:flex;justify-content:center}
+.menuRow svg+small,.menuRow small,.sampleRow small{margin-left:auto;font-size:11px;color:var(--muted)}
+.sampleRow{height:42px;gap:8px}
+.sampleRow>svg{width:22px}
+.popover hr{height:1px;background:var(--line);border:none;margin:5px 9px}
+#find{width:min(330px,96vw)}
+.findRow{gap:3px;padding:4px}
+#query{width:100%;min-width:0;flex:1;padding:5px 7px;background:var(--hover);border:none;border-radius:7px;font-size:13px;outline-offset:0}
+.findRow button{width:27px;height:27px}
+#matchStatus{font-size:11px;color:var(--muted);margin:2px 9px 5px}
+@media(max-width:910px){
+ #toolbar{gap:9px;padding-inline:13px}
+ #findBox{min-width:35px;width:35px;justify-content:center;padding:0}
+ #findBox span{display:none}
+ .traffic{gap:7px;margin-right:2px}
+ .windows #osControls{gap:10px}
+}
+@media(max-width:750px){
+ #study{padding:0}#app,.windows #app{border-radius:0;border:0}
+ #toolbar{gap:7px;min-height:54px;padding-inline:10px}
+ .traffic,.windows #osControls,#fileGlyph{display:none}
+ #pages{width:105px}
+ #viewport{padding:14px 13px 36px}
+ .group>button{min-width:29px;padding-inline:5px}
+ #heading{padding-right:0}
+ #scale{min-width:38px;font-size:11px}
+}
+@media(max-width:575px){
+ :root{--rail:47px;--row:48px}
+ #toolbar{gap:6px;padding-inline:7px}
+ #title{font-size:12px}
+ #counter{font-size:10.5px}
+ #navGroup,#markGroup{display:none}
+ #scale{display:none}
+ .group #view{padding-inline:7px}
+ #pages{position:absolute;inset:0 auto 0 0;box-shadow:4px 0 15px #0002;width:115px}
+ #viewport{padding:14px 8px 30px}
+ #paper{min-width:200px}
+ .left .tabIcon svg{width:21px;height:26px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="study">
+<main id="app" aria-label="prev PDF tab study with sample documents">
+ <header id="toolbar">
+  <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="group"><button id="view" aria-label="View" title="View options · Thumbnails and tab position" aria-haspopup="dialog" aria-expanded="false" aria-controls="options"></button></div>
+  <div id="heading">
+   <span id="fileGlyph" aria-hidden="true"></span>
+   <div><div id="title" aria-live="polite"></div><div id="counter"></div></div>
+  </div>
+  <div class="group" id="navGroup">
+   <button id="back" title="Previous page" aria-label="Previous page"></button>
+   <button id="next" title="Next page" aria-label="Next page"></button>
+  </div>
+  <div class="group">
+   <button id="less" aria-label="Zoom out" title="Zoom out"></button>
+   <button id="scale" title="Reset zoom" aria-label="Reset zoom"></button>
+   <button id="more" aria-label="Zoom in" title="Zoom in"></button>
+  </div>
+  <div class="group" id="markGroup">
+   <button id="bookmark" aria-label="Bookmark this page" title="Bookmark this page" aria-pressed="false"></button>
+  </div>
+  <button id="findBox" class="group" title="Search this PDF" aria-label="Search" aria-haspopup="dialog" aria-controls="find" aria-expanded="false"></button>
+  <div id="osControls" aria-hidden="true"><span>─</span><span>□</span><span>×</span></div>
+ </header>
+ <div id="inside" class="left">
+  <nav id="strip" class="side" aria-label="Open PDFs">
+   <div id="tabs" role="tablist" aria-label="Documents" aria-orientation="vertical"></div>
+   <button id="add" aria-label="Open a sample PDF" title="Open a sample PDF" aria-haspopup="dialog" aria-expanded="false" aria-controls="menu"></button>
+  </nav>
+  <div id="viewBody">
+   <aside id="pages" aria-label="Page thumbnails"></aside>
+   <div id="viewport" tabindex="0" role="tabpanel" aria-label="Reading area">
+    <div id="paper" class="sheet"></div>
+    <div id="empty" hidden><strong>No open documents</strong><button id="choose">Open a sample PDF</button></div>
+   </div>
+  </div>
+ </div>
+</main>
+</div>
+<div class="popover" id="options" hidden role="dialog" aria-label="View">
+ <button class="menuRow" id="thumbnails" aria-pressed="true"><span class="check"></span>Thumbnails</button>
+ <hr>
+ <h2>Tab Position</h2>
+ <button class="menuRow" id="top" aria-pressed="false"><span class="check"></span>Top</button>
+ <button class="menuRow" id="left" aria-pressed="true"><span class="check"></span>Left</button>
+ <hr>
+ <h2>Preview settings</h2>
+ <button class="menuRow" id="theme"><span class="check"></span>Dark Mode</button>
+ <button class="menuRow" id="win"><span class="check"></span>Windows Controls</button>
+ <button class="menuRow" id="reset"><span class="check"></span>Reset Samples</button>
+</div>
+<div class="popover" id="menu" hidden role="dialog" aria-label="Open a sample PDF"></div>
+<div class="popover" id="find" hidden role="dialog" aria-label="Search this document">
+ <div class="findRow">
+  <input type="search" id="query" aria-label="Search text" placeholder="Search" autocomplete="off" spellcheck="false">
+  <button id="priorHit" title="Previous matching page" aria-label="Previous matching page"></button>
+  <button id="nextHit" title="Next matching page" aria-label="Next matching page"></button>
+  <button id="endFind" title="Done" aria-label="Done"></button>
+ </div>
+ <div id="matchStatus" aria-live="polite"></div>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const sym=(d,size=18)=>'<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="'+d+'"/></svg>';
+const icons={
+ view:'M5 3.8H19Q22 3.8 22 7V17Q22 20 19 20H5Q2 20 2 17V7Q2 3.8 5 3.8ZM9 4V20M5 8H6M5 12H6M5 16H6',
+ back:'M14.5 5 7.5 12l7 7',next:'M9.5 5 16.5 12l-7 7',
+ lens:'M16.3 16.3 22 22M18.3 10.6a7.7 7.7 0 1 1-15.4 0 7.7 7.7 0 0 1 15.4 0Z',
+ plus:'M5 12h14M12 5v14',close:'M6 6 18 18M6 18 18 6',
+ bookmark:'M5.7 4.7Q5.7 2.7 7.7 2.7H16.3Q18.3 2.7 18.3 4.7V21.4L12 17.2 5.7 21.4Z'
+};
+$('view').innerHTML=sym(icons.view,20)+sym('M5 9l7 7 7-7',12);
+for(const k of ['back','next','bookmark'])$(k).innerHTML=sym(icons[k]);
+$('more').innerHTML=sym(icons.lens+'M7.2 10.6H14M10.6 7.2V14',19);
+$('less').innerHTML=sym(icons.lens+'M7.2 10.6H14',19);
+$('add').innerHTML='<i class="plus">'+sym(icons.plus,19)+'</i><span>Open PDF</span>';
+$('findBox').innerHTML=sym(icons.lens,16)+'<span>Search</span>';
+$('priorHit').innerHTML=sym(icons.back,16);
+$('nextHit').innerHTML=sym(icons.next,16);
+$('endFind').innerHTML=sym(icons.close,16);
+function paperIcon(id,size=24){
+ const colors=['#3679bd','#d58a38','#429677','#885ec2','#b35060'];
+ return '<svg aria-hidden="true" width="'+size+'" height="'+(size*1.25)+'" viewBox="0 0 24 30"><path d="M3.5 1H15.7L22.5 7.8V26.5Q22.5 29 20 29H3.5Q1.5 29 1.5 27V3Q1.5 1 3.5 1Z" fill="#fff" stroke="#1c24374a"/><path d="M15.5 1V6Q15.5 8 17.5 8H22.5" fill="#e5e9ee" stroke="#34455b33"/><rect x="4" y="5" width="9" height="2.4" rx="1" fill="'+colors[id]+'"/><path stroke="#c3c8cc" d="M4 11H19M4 14H17M4 24H19"/><path d="M4 21L8 19L12 20L16 18L19 16V22H4Z" fill="'+colors[id]+'" opacity=".62"/></svg>'
+}
+
+const samples=[
+ {title:'Integral calculus',series:'Lecture notes',name:'The definite integral',caption:'Left sums approximate the area from below.'},
+ {title:'Problem set 04',series:'Exercises',name:'Estimating area',caption:'Each strip has the same width. Compare their heights.'},
+ {title:'Worked solutions',series:'Answer key',name:'Bounding the error',caption:'The gap between the curve and the rectangles shrinks as the partition is refined.'},
+ {title:'Probability',series:'Supplement',name:'A distribution function',caption:'The curve gives the probability of an observation at or below x.'},
+ {title:'Power functions',series:'Reference',name:'Local rates of change',caption:'A chord through two points on the graph.'}
+];
+const powers=[2,3,4],pp=n=>['','', '²','³','⁴','⁵'][n]||'';
+function chart(doc,page,mini=false){
+ const p=powers[page],n=[8,12,16][page],X=x=>60+348*x,Y=y=>165-140*y,P=x=>X(x).toFixed(2)+','+Y(x**p).toFixed(2);
+ let s='<svg aria-hidden="true" viewBox="0 0 460 195" xmlns="http://www.w3.org/2000/svg" style="font:12px Georgia,serif">';
+ for(let i=1;i<=4;i++)s+='<path d="M'+X(i/4)+' 25v140 M60 '+Y(i/4)+'h348" fill="none" stroke="#e4e7ed" stroke-width="0.7"/>';
+ const curve=Array.from({length:101},(_,i)=>P(i/100)).join(' ');
+ if(doc<3) for(let i=0;i<n;i++)s+='<rect x="'+X(i/n)+'" y="'+Y((i/n)**p)+'" width="'+348/n+'" height="'+(140*(i/n)**p)+'" fill="#ddebf9" stroke="#81a5c8" stroke-width=".9"/>';
+ if(doc===3)s+='<polygon points="'+curve+' 408,165" fill="#edf5fd"/><path stroke="#9a8063" stroke-dasharray="3 3" fill="none" d="M234 165V'+Y(.5**p)+'H60"/>';
+ s+='<path d="M60 12V165H425" stroke="#373e47" stroke-width="1.4" fill="none"/><polyline points="'+curve+'" stroke="#125495" stroke-width="'+(mini?5:2.4)+'" fill="none"/>';
+ if(doc===4)s+='<polyline points="'+P(.5)+' '+P(.85)+'" stroke="#a55431" stroke-width="2"/><circle cx="'+X(.5)+'" cy="'+Y(.5**p)+'" r="3.4" fill="#a55431"/><circle cx="'+X(.85)+'" cy="'+Y(.85**p)+'" r="3.4" fill="#a55431"/>';
+ if(!mini)s+='<g fill="#303843"><text x="43" y="178">0</text><text x="404" y="182">1</text><text x="44" y="30">1</text><text x="226" y="182">½</text><text x="431" y="169" font-style="italic">x</text><text x="44" y="13" font-style="italic">y</text><text x="292" y="46" font-size="16" fill="#125495" font-style="italic">y = x'+pp(p)+'</text></g>';
+ return s+'</svg>';
+}
+function article(tab){
+ const p=powers[tab.page],n=[8,12,16][tab.page],f='x'+pp(p),d=samples[tab.id];
+ const body=[
+ ['To define the area beneath the curve <i>y = '+f+'</i>, divide the unit interval into '+n+' equal pieces. On each piece, draw a rectangle whose height is the value at the left endpoint.',
+  '∫₀¹ '+f+' dx = 1 / '+(p+1),'Refining the partition','Since the function increases, every left rectangle lies below the graph. The right rectangles give an upper bound. For <i>n</i> equal pieces, the two sums differ by exactly <i>1/n</i>.',
+  'Both bounds therefore approach the same number. This number is the definite integral of the function over the unit interval.'],
+ ['Let <i>f(x) = '+f+'</i> on the interval [0, 1]. Start with a uniform partition into '+n+' subintervals. Use the drawing to decide which sum gives a lower bound.',
+  'Lₙ = (1/n) <span style="font-style:normal">∑</span><sub>i = 0</sub><sup>n − 1</sup> (i/n)'+pp(p),'Questions','1. Write the right sum <i>Rₙ</i>. Show that <i>Rₙ − Lₙ = 1/n</i> by canceling common terms.',
+  '2. How many equal subintervals suffice to make the gap less than 0.01? Verify your estimate by calculating the integral directly.'],
+ ['Each successive right endpoint is the left endpoint of the next interval. All interior contributions cancel when the lower sum is subtracted from the upper sum.',
+  'Rₙ − Lₙ = ( f(1) − f(0) ) / n = 1/n','A strict bound','Here <i>f(x) = '+f+'</i>. The integral lies between the two sums. For the pictured partition their difference is <i>1/'+n+'</i>.',
+  'The inequality <i>1/n &lt; 0.01</i> first holds at <i>n = 101</i>. Integration gives <i>1/'+(p+1)+'</i>, consistent with these bounds.'],
+ ['Take the maximum <i>M</i> of '+p+' independent observations drawn uniformly from [0, 1]. The maximum is at most <i>x</i> exactly when every observation is at most <i>x</i>.',
+  'P(M ≤ x) = '+f+', &nbsp; 0 ≤ x ≤ 1','At the midpoint','Independence turns the joint probability into a product. At the midpoint the probability is therefore <i>1/'+(2**p)+'</i>.',
+  'Differentiating the distribution function inside the interval gives the density <i>'+p+'x'+pp(p-1)+'</i>. Its integral over the unit interval is one.'],
+ ['A secant records the average rate of change of <i>f(x) = '+f+'</i> between two points. Move the endpoints together to measure the instantaneous rate at one point.',
+  'f ′(x) = '+p+'x'+pp(p-1),'At the midpoint','For a positive displacement <i>h</i>, expand <i>(x + h)'+pp(p)+'</i> and subtract <i>'+f+'</i>. Divide by <i>h</i> before taking the limit.',
+  'At <i>x = 1/2</i> the derivative equals <i>'+p+'/'+(2**(p-1))+'</i>. The chord shown has a larger slope because the derivative increases on this interval.']
+ ][tab.id];
+ return '<article><div class="docmark"><span>'+d.series+'</span><span>'+d.title+'</span></div><h1>'+(tab.page+1)+'.&nbsp; '+d.name+'</h1><p>'+body[0]+'</p><div class="formula">'+body[1]+'</div><figure>'+chart(tab.id,tab.page)+'<figcaption>Figure '+(tab.page+1)+'. &nbsp;'+d.caption+'</figcaption></figure><h2>'+body[2]+'</h2><p>'+body[3]+'</p><p>'+body[4]+'</p><footer>'+(tab.page+1)+'</footer></article>';
+}
+const makeTab=id=>({id,page:0,scale:100,scroll:0,offset:0,thumbs:!small(),stars:new Set(),term:''});
+const small=()=>window.matchMedia('(max-width: 575px)').matches;
+let files=[],current=null,source=null,left=true,windows=false,pop=null,anchor=null;
+const active=()=>files.find(t=>t.id===current);
+const strip=$('strip'),tabs=$('tabs'),port=$('viewport'),sheet=$('paper');
+const setCheck=(id,yes)=>{
+ const item=$(id);item.setAttribute('aria-pressed',String(!!yes));
+ const space=item.querySelector('.check');if(space)space.innerHTML=yes?sym('m4 12 5 5 11-12',15):'';
+};
+const savedPosition=()=>{try{return localStorage.getItem('prev-study-tab-position')}catch{return null}};
+function remember(){
+ const t=active();if(!t)return;
+ t.scroll=port.scrollTop/Math.max(sheet.offsetWidth,1);
+ t.offset=port.scrollLeft/Math.max(sheet.offsetWidth,1);
+}
+function restore(){
+ const t=active();if(!t)return;
+ port.scrollTop=t.scroll*sheet.offsetWidth;
+ port.scrollLeft=t.offset*sheet.offsetWidth;
+}
+
+// The rail has a permanent narrow slot. Its floating panel never resizes the page.
+const rail={inside:false,keyboard:false,touch:false,blocked:false,timer:0,expanded:false};
+function reveal(flag){
+ rail.expanded=!!(left&&flag);
+ strip.classList.toggle('expanded',rail.expanded);
+}
+function updateRail(instant=false){
+ clearTimeout(rail.timer);
+ const show=left&&!rail.blocked&&(rail.inside||rail.keyboard||rail.touch||source!==null||pop==='menu');
+ if(instant||!left){reveal(show);return}
+ if(show===rail.expanded)return;
+ rail.timer=setTimeout(()=>reveal(show),show?90:220);
+}
+function dismissRail(){
+ rail.blocked=rail.inside;rail.touch=false;rail.keyboard=false;updateRail(true)
+}
+strip.addEventListener('pointerenter',e=>{
+ if(e.pointerType==='touch'||!left)return;
+ rail.inside=true;rail.blocked=false;updateRail()
+});
+strip.addEventListener('pointerleave',e=>{
+ if(e.pointerType==='touch')return;
+ rail.inside=false;rail.blocked=false;updateRail()
+});
+strip.addEventListener('pointerdown',e=>{
+ rail.keyboard=false;
+ if(e.pointerType==='touch'&&left){rail.touch=true;rail.blocked=false;updateRail(true)}
+});
+strip.addEventListener('focusin',e=>{
+ if(e.target.matches(':focus-visible')){rail.keyboard=true;rail.blocked=false;updateRail(true)}
+});
+strip.addEventListener('focusout',e=>{
+ if(!strip.contains(e.relatedTarget)){rail.keyboard=false;updateRail()}
+});
+document.addEventListener('pointerdown',e=>{
+ if(!e.target.closest('.popover,#add,#view,#findBox,#choose'))hideMenu();
+ if(!strip.contains(e.target)&&!e.target.closest('.popover')){
+  rail.touch=false;rail.keyboard=false;updateRail();
+ }
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+  const button=anchor;hideMenu();
+  if(button&&button.isConnected)button.focus({preventScroll:true});
+  dismissRail();return
+ }
+ if(e.key==='Tab'&&strip.contains(e.target)){rail.keyboard=true;rail.blocked=false;updateRail(true)}
+ if(e.target.closest('input,textarea,.popover')||pop)return;
+ if(e.key==='PageDown'||e.key==='PageUp'){
+  e.preventDefault();if(active())setPage(active().page+(e.key==='PageDown'?1:-1))
+ }
+ if(e.key==='/'&&active()){e.preventDefault();showFind()}
+});
+function setMode(side,persist=true){
+ remember();hideMenu();left=side;
+ $('inside').classList.toggle('left',left);strip.classList.toggle('side',left);
+ Object.assign(rail,{inside:false,keyboard:false,touch:false,blocked:false});
+ updateRail(true);setCheck('top',!left);setCheck('left',left);
+ if(persist){try{localStorage.setItem('prev-study-tab-position',left?'left':'top')}catch{}}
+ render();
+}
+function setPlatform(win){windows=win;setCheck('win',win);$('study').classList.toggle('windows',win)}
+function night(on){document.documentElement.classList.toggle('night',on);setCheck('theme',on)}
+function openFile(id){
+ remember();if(!files.some(t=>t.id===id))files.push(makeTab(id));
+ current=id;hideMenu();render();
+}
+function closeFile(id){
+ remember();const n=files.findIndex(t=>t.id===id);if(n<0)return;
+ files.splice(n,1);if(current===id)current=(files[n]||files[n-1]||{}).id??null;
+ if(pop==='find')hideMenu();render()
+}
+function reorder(from,to){
+ const start=files.findIndex(t=>t.id===from),end=files.findIndex(t=>t.id===to);
+ if(end<0||start<0||start===end)return;
+ const [t]=files.splice(start,1);files.splice(end,0,t);renderTabs()
+}
+function endDrag(){
+ source=null;for(const e of tabs.children)e.classList.remove('moving','over');
+ rail.inside=strip.matches(':hover');updateRail()
+}
+function focusTab(){($('f'+current)||$('add')).focus({preventScroll:true})}
+function tabKey(e,t){
+ if(e.key==='Delete'||e.key==='Backspace'){
+  e.preventDefault();closeFile(t.id);focusTab();return
+ }
+ const step=['ArrowUp','ArrowLeft'].includes(e.key)?-1:['ArrowDown','ArrowRight'].includes(e.key)?1:0;
+ if(step){
+  e.preventDefault();const target=files[(files.indexOf(t)+step+files.length)%files.length].id;
+  if(e.shiftKey)reorder(t.id,target);else openFile(target);focusTab()
+ }
+}
+function renderTabs(){
+ const pos=tabs.scrollTop,offset=tabs.scrollLeft;
+ tabs.replaceChildren();tabs.setAttribute('aria-orientation',left?'vertical':'horizontal');
+ for(const t of files){
+  const item=document.createElement('div'),name=samples[t.id].title+'.pdf',selected=t.id===current;
+  item.className='file'+(selected?' active':'');item.draggable=true;item.setAttribute('role','presentation');
+  const pick=document.createElement('button');pick.className='selectTab';pick.id='f'+t.id;
+  pick.tabIndex=selected?0:-1;pick.setAttribute('role','tab');pick.setAttribute('aria-label',name);
+  pick.setAttribute('aria-selected',String(selected));pick.setAttribute('aria-controls','viewport');
+  if(!left)pick.title=name;
+  pick.innerHTML='<span class="tabIcon">'+paperIcon(t.id)+'</span><span class="label">'+name+
+   '<span class="progress">Page '+(t.page+1)+' of 3 · '+t.scale+'%</span></span>';
+  pick.onclick=e=>{
+   const keyboard=e.detail===0;
+   if(!selected)openFile(t.id);
+   if(keyboard){rail.keyboard=true;updateRail(true);focusTab()}
+  };
+  pick.onkeydown=e=>tabKey(e,t);
+  const close=document.createElement('button');close.className='closeTab';close.title='Close '+name;
+  close.setAttribute('aria-label',close.title);close.innerHTML=sym(icons.close,13);close.tabIndex=selected?0:-1;
+  close.onclick=e=>{closeFile(t.id);if(e.detail===0)focusTab()};
+  item.append(pick,close);
+  item.onauxclick=e=>{if(e.button===1)closeFile(t.id)};
+  item.ondragstart=e=>{
+   if(e.target.closest('.closeTab')){e.preventDefault();return}
+   source=t.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',name);
+   item.classList.add('moving');updateRail(true)
+  };
+  item.ondragover=e=>{if(source!==null&&t.id!==source){e.preventDefault();item.classList.add('over')}};
+  item.ondragleave=e=>{if(!item.contains(e.relatedTarget))item.classList.remove('over')};
+  item.ondrop=e=>{e.preventDefault();reorder(source,t.id);endDrag()};
+  item.ondragend=endDrag;
+  tabs.append(item)
+ }
+ tabs.scrollTop=pos;tabs.scrollLeft=offset;
+ const button=$('f'+current);
+ if(button)button.parentElement.scrollIntoView({block:'nearest',inline:'nearest'})
+}
+function setPage(page){
+ const t=active();if(!t||page<0||page>2||page===t.page)return;
+ t.page=page;t.scroll=t.offset=0;if(small())t.thumbs=false;render()
+}
+function zoom(scale){
+ const t=active();if(!t)return;remember();t.scale=Math.min(175,Math.max(75,scale));render()
+}
+function renderPages(t){
+ const list=$('pages');list.replaceChildren();list.hidden=!t?.thumbs;
+ if(!t?.thumbs)return;
+ for(let n=0;n<3;n++){
+  const button=document.createElement('button');button.setAttribute('aria-label','Page '+(n+1));
+  button.setAttribute('aria-current',String(n===t.page));
+  button.innerHTML='<span class="mini sheet'+(t.stars.has(n)?' flag':'')+'" aria-hidden="true">'+
+   article({id:t.id,page:n})+'</span><span class="num">'+(n+1)+'</span>';
+  button.onclick=()=>{if(n===t.page&&small())toggleThumbs();else setPage(n)};list.append(button)
+ }
+ list.children[t.page].scrollIntoView({block:'nearest'})
+}
+function render(){
+ const t=active();renderTabs();
+ $('title').textContent=t?samples[t.id].title+'.pdf':'prev';
+ $('counter').textContent=t?'Page '+(t.page+1)+' of 3':'Sample documents';
+ $('fileGlyph').innerHTML=t?paperIcon(t.id,19):'';
+ document.title=$('title').textContent+' · prev';
+ sheet.hidden=!t;$('empty').hidden=!!t;
+ $('scale').textContent=t?t.scale+'%':'—';
+ for(const k of ['thumbnails','scale','bookmark','findBox'])$(k).disabled=!t;
+ $('back').disabled=!t||t.page===0;$('next').disabled=!t||t.page===2;
+ $('less').disabled=!t||t.scale<=75;$('more').disabled=!t||t.scale>=175;
+ setCheck('thumbnails',t?.thumbs);setCheck('bookmark',t?.stars.has(t.page));
+ renderPages(t);sheet.replaceChildren();if(!t)return;
+ sheet.style.width='min('+t.scale+'%, '+(7.4*t.scale)+'px)';
+ sheet.innerHTML=article(t);if(pop==='find')markHits(t.term);
+ restore()
+}
+function toggleThumbs(){
+ const t=active();if(!t)return;remember();t.thumbs=!t.thumbs;hideMenu();render()
+}
+
+function hideMenu(){
+ if(!pop)return;
+ if(pop==='find'&&active()){
+  remember();sheet.innerHTML=article(active());restore()
+ }
+ $(pop).hidden=true;anchor?.setAttribute('aria-expanded','false');
+ pop=null;anchor=null;updateRail()
+}
+function showPanel(id,button,at=null){
+ const same=pop===id;hideMenu();if(same&&!at)return false;
+ pop=id;anchor=button;
+ const box=$(id);box.hidden=false;button.setAttribute('aria-expanded','true');
+ const rect=button.getBoundingClientRect();
+ const x=at?at.x:(id==='find'?rect.right-box.offsetWidth:rect.left);
+ const y=at?at.y:rect.bottom+6;
+ box.style.left=Math.max(6,Math.min(x,innerWidth-box.offsetWidth-6))+'px';
+ box.style.top=Math.max(6,Math.min(y,innerHeight-box.offsetHeight-6))+'px';
+ updateRail(true);return true
+}
+function choose(e){
+ const menu=$('menu');menu.innerHTML='<h2>Open a sample PDF</h2>';
+ samples.forEach((s,id)=>{
+  const row=document.createElement('button');row.className='sampleRow';
+  row.innerHTML=paperIcon(id,19)+s.title+'.pdf'+(files.some(t=>t.id===id)?'<small>Show</small>':'');
+  row.onclick=event=>{openFile(id);if(event.detail===0)focusTab()};menu.append(row)
+ });
+ if(showPanel('menu',e.currentTarget)&&e.detail===0)menu.querySelector('button').focus()
+}
+const searchable=new Map();
+function matchingPages(t){
+ if(!t.term)return [];
+ if(!searchable.has(t.id)){
+  const data=[0,1,2].map(page=>{
+   const field=document.createElement('div');field.innerHTML=article({id:t.id,page});
+   return field.textContent.toLocaleLowerCase()
+  });
+  searchable.set(t.id,data)
+ }
+ const pages=searchable.get(t.id);return [0,1,2].filter(page=>pages[page].includes(t.term.toLocaleLowerCase()))
+}
+function markHits(query){
+ if(!query)return;
+ const walk=document.createTreeWalker(sheet,NodeFilter.SHOW_TEXT);
+ const parts=[];let node;
+ while((node=walk.nextNode()))if(!node.parentElement.closest('svg'))parts.push(node);
+ const q=query.toLocaleLowerCase();
+ for(const part of parts){
+  const src=part.nodeValue,lo=src.toLocaleLowerCase();let i=0,m=lo.indexOf(q);
+  if(m<0)continue;
+  const span=document.createDocumentFragment();
+  while(m>=0){
+   const mark=document.createElement('mark');mark.textContent=src.slice(m,m+q.length);
+   span.append(src.slice(i,m),mark);i=m+q.length;m=lo.indexOf(q,i)
+  }
+  span.append(src.slice(i));part.replaceWith(span)
+ }
+}
+function findText(step=0){
+ const t=active();if(!t)return;
+ t.term=$('query').value.trim();const results=matchingPages(t);
+ let i=results.indexOf(t.page);
+ if(results.length){
+  i=i<0?0:(i+step+results.length)%results.length;
+  if(results[i]!==t.page)setPage(results[i])
+ }
+ $('matchStatus').textContent=!t.term?'Search all pages':!results.length?'No matches':
+  'Matching page '+(i+1)+' of '+results.length;
+ $('priorHit').disabled=$('nextHit').disabled=results.length<2;
+ sheet.innerHTML=article(t);markHits(t.term);
+ sheet.querySelector('mark')?.scrollIntoView({block:'nearest'})
+}
+function showFind(){
+ if(!active()||!showPanel('find',$('findBox')))return;
+ $('query').value=active().term;findText();$('query').focus();$('query').select()
+}
+function reset(initial=false){
+ hideMenu();files=[0,1,2].map(makeTab);files[1].page=1;files[1].scale=125;
+ files[1].thumbs=false;files[2].page=2;current=0;
+ port.scrollTop=port.scrollLeft=0;setPlatform(false);
+ setMode(initial?savedPosition()!=='top':true,!initial);
+ night(window.matchMedia('(prefers-color-scheme: dark)').matches)
+}
+$('view').onclick=e=>{if(showPanel('options',$('view'))&&e.detail===0)$(left?'left':'top').focus()};
+strip.oncontextmenu=e=>{e.preventDefault();showPanel('options',$('view'),{x:e.clientX,y:e.clientY})};
+$('left').onclick=()=>setMode(true);$('top').onclick=()=>setMode(false);
+$('thumbnails').onclick=toggleThumbs;$('win').onclick=()=>{setPlatform(!windows);hideMenu()};
+$('theme').onclick=()=>{night(!document.documentElement.classList.contains('night'));hideMenu()};
+$('back').onclick=()=>setPage(active().page-1);$('next').onclick=()=>setPage(active().page+1);
+$('less').onclick=()=>zoom(active().scale-25);$('more').onclick=()=>zoom(active().scale+25);
+$('scale').onclick=()=>zoom(100);
+$('bookmark').onclick=()=>{
+ const t=active();if(!t)return;
+ if(t.stars.has(t.page))t.stars.delete(t.page);else t.stars.add(t.page);
+ setCheck('bookmark',t.stars.has(t.page));renderPages(t)
+};
+$('add').onclick=$('choose').onclick=choose;$('reset').onclick=()=>reset();
+$('findBox').onclick=showFind;$('query').oninput=()=>findText();
+$('query').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();findText(e.shiftKey?-1:1)}};
+$('priorHit').onclick=()=>findText(-1);$('nextHit').onclick=()=>findText(1);$('endFind').onclick=hideMenu;
+window.addEventListener('resize',hideMenu);
+reset(true);
+</script>
+</body>
+</html>
