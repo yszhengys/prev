@@ -15,8 +15,8 @@ import pefile
 
 user = ct.WinDLL("user32", use_last_error=True)
 user.FindWindowW.argtypes = [w.LPCWSTR, w.LPCWSTR]
-user.FindWindowW.restype = user.GetDlgItem.restype = w.HWND
-user.GetDlgItem.argtypes = [w.HWND, ct.c_int]
+user.FindWindowW.restype = w.HWND
+user.IsWindowVisible.argtypes = [w.HWND]
 user.GetWindowThreadProcessId.argtypes = [w.HWND, ct.POINTER(w.DWORD)]
 user.SendMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPVOID]
 user.PostMessageW.argtypes = [w.HWND, w.UINT, w.WPARAM, w.LPARAM]
@@ -30,20 +30,23 @@ def click_dialog(process, expected, button):
         pid = w.DWORD()
         if handle:
             user.GetWindowThreadProcessId(handle, ct.byref(pid))
-        if pid.value == process.pid:
+        if pid.value == process.pid and user.IsWindowVisible(handle):
             last = []
+            controls = {}
 
             @ct.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
             def collect(hwnd, _):
                 buf = ct.create_unicode_buffer(1024)
                 user.SendMessageW(hwnd, 13, len(buf), buf)  # WM_GETTEXT
                 last.append(buf.value)
+                controls[buf.value.replace("&", "")] = hwnd
                 return True
 
             user.EnumChildWindows(handle, collect, 0)
-            if expected in " ".join(last):
-                control = user.GetDlgItem(handle, button)
-                assert control and user.PostMessageW(control, 0xF5, 0, 0)  # BM_CLICK
+            control = controls.get({1: "OK", 2: "Cancel"}[button])
+            if control and expected in " ".join(last):
+                if not user.PostMessageW(control, 0xF5, 0, 0):  # BM_CLICK
+                    raise ct.WinError(ct.get_last_error())
                 return
         time.sleep(0.06)
     raise AssertionError((expected, last, process.poll()))
