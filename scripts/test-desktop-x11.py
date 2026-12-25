@@ -36,7 +36,9 @@ def click(xpos, ypos):
 
 
 def key(keys):
-    x("key", "--clearmodifiers", keys)
+    # Hold each chord long enough for separate modifier events on a
+    # software-rendered CI desktop, including Ctrl+Alt+G.
+    x("key", "--clearmodifiers", "--delay", 80, keys)
     time.sleep(1.15)
 
 

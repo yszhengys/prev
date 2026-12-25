@@ -3,7 +3,7 @@ name: Windows open baseline
 on:
   push:
     branches: [feature/pdf-tabs]
-    paths: ['.github/workflows/windows-open.yml', 'scripts/test-windows-open.py']
+    paths: ['.github/workflows/windows-open.yml', 'scripts/test-windows-open.py', 'scripts/test-windows-handoff.py']
 
 permissions:
   contents: read
@@ -25,3 +25,5 @@ jobs:
           }
           Expand-Archive old.zip old
           python -u scripts/test-windows-open.py old/prev.exe --baseline
+          if ($LASTEXITCODE -ne 0) { throw "Window baseline did not complete" }
+          python -u scripts/test-windows-handoff.py old/prev.exe --baseline
