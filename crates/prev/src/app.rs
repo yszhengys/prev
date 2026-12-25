@@ -26,6 +26,8 @@ use raw_window_handle::RawWindowHandle;
 
 use crate::External;
 
+#[cfg(windows)]
+mod activation;
 mod agents;
 pub(crate) mod assistant;
 mod settings_view;
@@ -188,6 +190,14 @@ fn check_storage(storage: Storage, path: &std::path::Path) -> Result<(), String>
             error = error.to_string()
         )),
     }
+}
+
+fn viewer_name() -> &'static str {
+    #[cfg(windows)]
+    if prev::instance::is_preview() {
+        return "Preview";
+    }
+    "Prev Tabs"
 }
 
 /// The app icon for window systems that take it from the window (X11);
@@ -968,7 +978,7 @@ impl Prev {
             }
             Message::External(External::Drag(event)) => self.handle_drag(event),
             Message::WindowOpened(id) => Task::batch([
-                window::run(id, wayland_surface)
+                window::run(id, native_surface)
                     .map(move |surface| Message::SurfaceKnown(id, surface)),
                 window::scale_factor(id).map(move |scale| Message::ScaleFactor(id, scale)),
                 fit_to_monitor(id),
@@ -1835,11 +1845,11 @@ impl Prev {
             .get(&id)
             .is_some_and(|window| matches!(window.content, Content::Start))
         {
-            return "Prev Tabs".to_owned();
+            return viewer_name().to_owned();
         }
         let title = self.base_title(id);
         if self.native_id(id) != id {
-            return format!("{title} — Prev Tabs");
+            return format!("{title} — {}", viewer_name());
         }
         if prev_store::paths::PRODUCTION {
             title
@@ -2585,7 +2595,7 @@ fn start_view(id: window::Id) -> Element<'static, Message> {
     let content = container(
         column![
             icon::filled(Icon::Draft, 64).style(style::primary_text),
-            ui::styled("Prev Tabs", Type::DisplaySmall),
+            ui::styled(viewer_name(), Type::DisplaySmall),
             ui::styled(prev::fl!("app-start-hint"), Type::BodyLarge)
                 .style(style::on_surface_variant),
             ui::with_icon(Kind::Filled, Icon::FolderOpen, prev::fl!("app-start-open"))
@@ -2679,7 +2689,7 @@ fn platform_settings() -> PlatformSpecific {
 
 /// The window's `wl_surface` pointer on Wayland, or its HWND on Windows:
 /// what drag events name the window by.
-fn wayland_surface(window: &dyn window::Window) -> Option<usize> {
+fn native_surface(window: &dyn window::Window) -> Option<usize> {
     match window.window_handle().ok()?.as_raw() {
         RawWindowHandle::Wayland(handle) => Some(handle.surface.as_ptr() as usize),
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as usize),

@@ -209,11 +209,7 @@ pub fn address() -> io::Result<Address> {
     #[cfg(windows)]
     {
         use interprocess::local_socket::{GenericNamespaced, ToNsName};
-        let app = if prev_store::paths::PRODUCTION {
-            "prev"
-        } else {
-            "prev-dev"
-        };
+        let app = crate::instance::app_id();
         let user = std::env::var("USERNAME").unwrap_or_default();
         Ok(Address::named(
             format!("{app}-{user}-control").to_ns_name::<GenericNamespaced>()?,

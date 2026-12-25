@@ -24,13 +24,31 @@ pub struct Listener {
     listener: interprocess::local_socket::Listener,
 }
 
-/// The pipe's name: one per user, and apart for development builds.
-pub fn pipe_name() -> String {
-    let app = if prev_store::paths::PRODUCTION {
+/// Keep an installed Preview from forwarding its files to a separately
+/// running stock prev or developer build. Existing settings stay intact.
+pub fn is_preview() -> bool {
+    static PREVIEW: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        std::env::current_exe()
+            .ok()
+            .and_then(|path| path.file_name()?.to_str().map(str::to_owned))
+            .is_some_and(|name| name.eq_ignore_ascii_case("Preview.exe"))
+    });
+    *PREVIEW
+}
+
+pub(crate) fn app_id() -> &'static str {
+    if is_preview() {
+        "prev-tabs-preview"
+    } else if prev_store::paths::PRODUCTION {
         "prev"
     } else {
         "prev-dev"
-    };
+    }
+}
+
+/// The pipe's name: one per user and application.
+pub fn pipe_name() -> String {
+    let app = app_id();
     let user = std::env::var("USERNAME").unwrap_or_default();
     format!("{app}-{user}-instance")
 }
@@ -64,8 +82,8 @@ pub fn claim_or_forward(name: &str, paths: &[PathBuf]) -> io::Result<Role> {
 }
 
 fn forward(name: &str, request: &[u8]) -> io::Result<()> {
-    allow_foreground();
     let mut stream = Stream::connect(name.to_ns_name::<GenericNamespaced>()?)?;
+    allow_foreground(&stream);
     let length = u32::try_from(request.len()).map_err(io::Error::other)?;
     stream.write_all(&length.to_le_bytes())?;
     stream.write_all(request)?;
@@ -79,14 +97,19 @@ fn forward(name: &str, request: &[u8]) -> io::Result<()> {
     }
 }
 
-/// Lets the running prev bring the window it opens to the front. Windows
-/// only allows that to the program in front, which is this launch.
+/// Pass activation permission only to the connected viewer, before it can
+/// receive the paths. A denied request must not prevent the file from opening.
 #[allow(unsafe_code)]
-fn allow_foreground() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
-    // SAFETY: takes no pointers; failing only leaves the window behind.
-    unsafe {
-        AllowSetForegroundWindow(ASFW_ANY);
+fn allow_foreground(stream: &Stream) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+
+    if let Ok(peer) = stream.peer_creds()
+        && let Some(pid) = peer.pid()
+    {
+        // SAFETY: the OS supplied the server PID for this live pipe.
+        unsafe {
+            AllowSetForegroundWindow(pid);
+        }
     }
 }
 

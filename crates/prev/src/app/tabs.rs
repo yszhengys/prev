@@ -220,12 +220,18 @@ impl Prev {
             tabs.quit = false;
             let host = tabs.host;
             let select = self.select_tab(id);
-            return (id, Task::batch([select, window::gain_focus(host)]));
+            #[cfg(windows)]
+            let raise = super::activation::present(host);
+            #[cfg(not(windows))]
+            let raise = window::gain_focus(host);
+            return (id, Task::batch([select, raise]));
         }
         let (host, window, opened) = Self::make_window(content);
         self.windows.insert(id, window);
         self.tabs = Some(Tabs::new(host, id));
         self.update_tab_width(id);
+        #[cfg(windows)]
+        let opened = opened.chain(super::activation::present(host));
         (id, opened)
     }
 
@@ -247,10 +253,12 @@ impl Prev {
         if let Some(tabs) = self.tabs.as_mut().filter(|tabs| tabs.order.contains(&id)) {
             tabs.cancel_close(id);
         }
-        Task::batch([
-            self.select_tab(id),
-            tools::bring_forward(self.native_id(id)),
-        ])
+        let host = self.native_id(id);
+        #[cfg(windows)]
+        if host != id {
+            return Task::batch([self.select_tab(id), super::activation::present(host)]);
+        }
+        Task::batch([self.select_tab(id), tools::bring_forward(host)])
     }
 
     fn select_tab(&mut self, id: window::Id) -> Task<Message> {
