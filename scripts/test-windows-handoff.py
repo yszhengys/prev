@@ -49,9 +49,7 @@ def open_verb():
 
 
 def open_pdf(cover, key, path):
-    user.ShowWindowAsync(cover, 5)
-    user.SetForegroundWindow(cover)
-    assert wait(lambda: user.GetForegroundWindow() == cover), "Caller must be in front"
+    api["activate_caller"](cover)
     request = ShellOpen(size=ct.sizeof(ShellOpen), mask=0x103, hwnd=cover,
                         verb="open", file=str(path), show=1, key=key)
     if not shell.ShellExecuteExW(ct.byref(request)):
@@ -121,7 +119,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="Open with ") as tmp, open_verb() as key:
         files = api["helpers"]["fixtures"](Path(tmp))
         files[1] = files[1].rename(Path(tmp) / "Algebra (week 1) + notes.pdf")
-        cover = user.CreateWindowExW(0, "STATIC", "External document window", 0x00CF0000,
+        cover = user.CreateWindowExW(0, "STATIC", "External document window", 0x00CF0100,
                                      40, 40, 700, 500, None, None, None, None)
         assert cover, ct.WinError(ct.get_last_error())
         try:

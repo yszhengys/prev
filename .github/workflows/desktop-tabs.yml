@@ -139,12 +139,6 @@ jobs:
           if ($version.ExitCode -ne 0) { throw "prev failed to start" }
           python scripts/test-desktop.py dist/prev.exe
           if ($LASTEXITCODE -ne 0) { throw "PDF startup check failed" }
-          python -u scripts/test-windows-open.py dist/prev.exe
-          if ($LASTEXITCODE -ne 0) { throw "Window activation check failed" }
-          Copy-Item -LiteralPath dist/prev.exe -Destination dist/Preview.exe
-          python -u scripts/test-windows-open.py dist/Preview.exe
-          if ($LASTEXITCODE -ne 0) { throw "Preview activation check failed" }
-          Remove-Item -LiteralPath dist/Preview.exe
           New-Item -ItemType Directory -Force dist/licenses | Out-Null
           Copy-Item LICENSE, docs/Prev-Tabs.md dist/
           Copy-Item crates/prev/assets/fonts/*.txt dist/licenses/
@@ -161,3 +155,12 @@ jobs:
           name: Prev-Tabs-Windows-x64
           path: packages/*.zip
           if-no-files-found: error
+      - name: Check Windows file activation under both executable names
+        shell: pwsh
+        run: |
+          python -u scripts/test-windows-open.py dist/prev.exe
+          if ($LASTEXITCODE -ne 0) { throw "Window activation check failed" }
+          Copy-Item -LiteralPath dist/prev.exe -Destination dist/Preview.exe
+          python -u scripts/test-windows-open.py dist/Preview.exe
+          if ($LASTEXITCODE -ne 0) { throw "Preview activation check failed" }
+          Remove-Item -LiteralPath dist/Preview.exe

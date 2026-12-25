@@ -28,6 +28,9 @@ user.ShowWindowAsync.argtypes = [w.HWND, ct.c_int]
 user.SetForegroundWindow.argtypes = [w.HWND]
 user.IsIconic.argtypes = user.IsZoomed.argtypes = user.IsWindowVisible.argtypes = [w.HWND]
 user.DestroyWindow.argtypes = [w.HWND]
+user.SetWindowPos.argtypes = [w.HWND, w.HWND, ct.c_int, ct.c_int, ct.c_int, ct.c_int, w.UINT]
+user.WindowFromPoint.argtypes = [w.POINT]
+user.WindowFromPoint.restype = w.HWND
 shell.ShellExecuteW.restype = ct.c_ssize_t
 shell.ShellExecuteW.argtypes = [w.HWND, w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, ct.c_int]
 
@@ -67,6 +70,29 @@ def hosts(proc):
     return result
 
 
+def activate_caller(cover):
+    user.ShowWindowAsync(cover, 5)
+    assert wait(lambda: user.IsWindowVisible(cover))
+    # Give the test reader a real click on an isolated hosted desktop.
+    # Confirm the hit target before clicking and remove the z-order hint
+    # before the open request. The viewer is never manipulated here.
+    if os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted":
+        flags = 0x13  # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+        assert user.SetWindowPos(cover, -1, 0, 0, 0, 0, flags)
+        try:
+            point = w.POINT(248, 157)
+            assert wait(lambda: user.WindowFromPoint(point) == cover), "Wrong click target"
+            assert user.SetCursorPos(point.x, point.y)
+            assert user.WindowFromPoint(point) == cover
+            user.mouse_event(2, 0, 0, 0, 0)
+            user.mouse_event(4, 0, 0, 0, 0)
+            assert wait(lambda: user.GetForegroundWindow() == cover), "Caller did not receive the click"
+        finally:
+            user.SetWindowPos(cover, -2, 0, 0, 0, 0, flags)
+    user.SetForegroundWindow(cover)
+    assert wait(lambda: user.GetForegroundWindow() == cover), "Caller must be in front before launch"
+
+
 def exercise(proc, files, cover):
     assert wait(lambda: len(hosts(proc)) == 1, 35), "Expected a single PDF window"
     host, = hosts(proc)
@@ -90,9 +116,8 @@ def exercise(proc, files, cover):
         if minimize:
             user.ShowWindowAsync(host, 6)
             assert wait(lambda: user.IsIconic(host))
-        user.ShowWindowAsync(cover, 5)
-        user.SetForegroundWindow(cover)
-        covered = wait(lambda: user.GetForegroundWindow() == cover, 2)
+        activate_caller(cover)
+        covered = user.GetForegroundWindow() == cover
         if use_shell:
             result = shell.ShellExecuteW(cover, "open", str(exe),
                                          subprocess.list2cmdline([str(path)]), None, 1)
@@ -120,7 +145,7 @@ def exercise(proc, files, cover):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="Prev open ") as tmp:
         files = helpers["fixtures"](Path(tmp))
-        cover = user.CreateWindowExW(0, "STATIC", "External document viewer", 0x00CF0000,
+        cover = user.CreateWindowExW(0, "STATIC", "External document viewer", 0x00CF0100,
                                      40, 40, 700, 500, None, None, None, None)
         assert cover, ct.WinError(ct.get_last_error())
         with subprocess.Popen([exe, files[0]], env=dict(os.environ, ICED_BACKEND="tiny-skia")) as proc:
