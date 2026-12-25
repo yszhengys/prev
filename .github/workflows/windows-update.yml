@@ -1,0 +1,102 @@
+name: Preview Windows update
+
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths:
+      - '.github/workflows/windows-update.yml'
+      - 'scripts/windows/**'
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GH_REPO: ${{ github.repository }}
+  BUILD_RUN: ''
+  BUILD_SHA: ''
+
+jobs:
+  update:
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare a verified copy of Beta 1
+        shell: pwsh
+        run: |
+          $url = "https://github.com/yszhengys/prev/releases/download/tabs-v2.5.0-beta.1/Prev-Tabs-Windows-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile old.zip
+          if ((Get-FileHash old.zip).Hash -ne '9515a3fda7b2154ec07053097ef9f585507c801ef4bfb8d14737ebf0eb8a8613') {
+            throw "Unexpected baseline package"
+          }
+          Expand-Archive old.zip old
+          python -m pip install --quiet pefile
+      - name: Check the Windows build and extract the tested package
+        if: env.BUILD_RUN != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $api = "repos/$env:GH_REPO/actions/runs/$env:BUILD_RUN"
+          $run = gh api $api | ConvertFrom-Json
+          if ($run.head_sha -ne $env:BUILD_SHA -or $run.head_branch -ne 'feature/pdf-tabs' -or
+              $run.path -ne '.github/workflows/desktop-tabs.yml' -or $run.event -ne "push") {
+            throw "Unexpected desktop build"
+          }
+          $jobs = (gh api "$api/jobs" | ConvertFrom-Json).jobs
+          $win = @($jobs | Where-Object { $_.name -eq 'windows' -and $_.conclusion -eq 'success' })
+          if ($win.Count -ne 1) { throw "The Windows tests must pass first" }
+          git diff --exit-code $env:BUILD_SHA HEAD -- crates Cargo.lock Cargo.toml vendor data i18n packaging
+          if ($LASTEXITCODE -ne 0) { throw "The source changed after the build" }
+          gh run download $env:BUILD_RUN --name Prev-Tabs-Windows-x64 --dir build
+          if ($LASTEXITCODE -ne 0) { throw "Missing Windows build" }
+          Expand-Archive build/Prev-Tabs-Windows-x64.zip dist
+          $needs = @(Get-ChildItem dist/*.dll | Where-Object { !(Test-Path "old/$($_.Name)") })
+          if ($needs.Count -gt 0) { throw "The old installation lacks a required DLL" }
+      - name: Exercise the packaging tools with a local icon fixture
+        if: env.BUILD_RUN == ''
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse old dist
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Bitmap]::new(32,32)
+          $icon.SetPixel(2,2,[System.Drawing.Color]::Cyan)
+          $stream = [System.IO.File]::Create("$pwd/test.ico")
+          [System.Drawing.Icon]::FromHandle($icon.GetHicon()).Save($stream)
+          $stream.Dispose()
+          '[assembly:System.Reflection.AssemblyProduct("Preview")] class Existing { static void Main() { System.Threading.Thread.Sleep(60000); } }' | Set-Content -Encoding utf8 Fixture.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /win32icon:test.ico /out:fixture.exe Fixture.cs
+          if ($LASTEXITCODE -ne 0) { throw "Icon fixture build failed" }
+      - name: Build the offline update and test its dialogs, backup and local icon
+        shell: pwsh
+        run: |
+          Rename-Item -LiteralPath dist/prev.exe -NewName Preview.exe
+          ./scripts/windows/build-update.ps1
+          $existing = if ($env:BUILD_RUN) { "old/prev.exe" } else { "fixture.exe" }
+          python -u scripts/windows/test-update.py $existing
+          if ($LASTEXITCODE -ne 0) { throw "Update test failed" }
+      - name: Test the updated viewer through real shell opens
+        if: env.BUILD_RUN != ''
+        shell: pwsh
+        run: |
+          $viewer = "$env:LOCALAPPDATA\Programs\Preview\Preview.exe"
+          python -u scripts/test-windows-open.py $viewer
+          if ($LASTEXITCODE -ne 0) { throw "Installed viewer activation failed" }
+          python -u scripts/test-windows-handoff.py $viewer old/prev.exe
+          if ($LASTEXITCODE -ne 0) { throw "Competing document window test failed" }
+          Expand-Archive packages/Preview-Windows-x64.zip portable
+          if ((Get-FileHash portable/Preview.exe).Hash -ne (Get-FileHash dist/Preview.exe).Hash) {
+            throw "Mismatch in portable ZIP"
+          }
+          python -u scripts/test-windows-handoff.py portable/Preview.exe old/prev.exe
+          if ($LASTEXITCODE -ne 0) { throw "Portable ZIP test failed" }
+      - uses: actions/upload-artifact@v4
+        if: env.BUILD_RUN != ''
+        with:
+          name: Preview-Windows-tested
+          path: packages/*
+          if-no-files-found: error
