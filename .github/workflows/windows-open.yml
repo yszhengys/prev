@@ -1,0 +1,27 @@
+name: Windows open baseline
+
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['.github/workflows/windows-open.yml', 'scripts/test-windows-open.py']
+
+permissions:
+  contents: read
+
+jobs:
+  baseline:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure the published Beta 1 behavior
+        shell: pwsh
+        run: |
+          $url = "https://github.com/yszhengys/prev/releases/download/tabs-v2.5.0-beta.1/Prev-Tabs-Windows-x64.zip"
+          Invoke-WebRequest -Uri $url -OutFile old.zip
+          $hash = (Get-FileHash old.zip -Algorithm SHA256).Hash
+          if ($hash -ne '9515a3fda7b2154ec07053097ef9f585507c801ef4bfb8d14737ebf0eb8a8613') {
+            throw "Unexpected baseline package"
+          }
+          Expand-Archive old.zip old
+          python -u scripts/test-windows-open.py old/prev.exe --baseline
