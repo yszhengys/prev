@@ -1,0 +1,76 @@
+name: Publish Preview Beta 2 for Windows
+
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['.github/workflows/publish-windows-beta2.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'yszhengys/prev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: 'b5afd66a8fabde69c39b2a504aec9d7b8d12482c'
+      BUILD: '51762852824'
+      TAG: tabs-v2.5.0-beta.2
+    steps:
+      - name: Verify the source and retrieve the tested release assets
+        run: |
+          set -euo pipefail
+          api="repos/$GH_REPO/actions/runs"
+          gh api "$api/$BUILD" | jq -e --arg sha "$SOURCE" '
+            .head_sha == $sha and .head_branch == "feature/pdf-tabs" and
+            .path == ".github/workflows/windows-update.yml" and
+            .event == "push" and .conclusion == "success"'
+          gh api "$api/51760555604" | jq -e '
+            .head_sha == "f5a4c74711e08d476b62ddb3127d753f6e890d2d" and .conclusion == "success"'
+          gh run download "$BUILD" --name Preview-Windows-tested --dir dist
+          cd dist
+          printf '%s  %s\n' 4507d2fdcf348904830c768a14b22fffed4b57dc0c091e9667aefb3a4fe74af2 Preview-Update-x64.exe \
+            08799237fa3789a9026f3533df8e7a091b0e88a3be8a3c56b11d7a11d8f98713 Preview-Windows-x64.zip > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          unzip -tq Preview-Windows-x64.zip
+          unzip -Z1 Preview-Windows-x64.zip | grep -Fx Preview.exe
+          unzip -Z1 Preview-Windows-x64.zip | grep -Fx heif.dll
+          unzip -Z1 Preview-Windows-x64.zip | grep -Fx LICENSE
+      - name: Publish the Windows prerelease without changing stable downloads
+        run: |
+          set -euo pipefail
+          cat > NOTES.md <<'EOF'
+          Windows can now restore a minimized PDF window, bring it forward and select the requested tab, including when the same PDF is already selected. A previously maximized window returns maximized.
+
+          If a document viewer briefly takes back focus while closing its menu, Preview checks once more. Further user input, minimizing the window again, or switching to a third app cancels the retry. Preview.exe uses a separate single-instance channel so a running copy of prev.exe cannot intercept its file requests.
+
+          ### Windows x64
+
+          - **Existing Preview installation** — Save your work and exit Preview. Run **Preview-Update-x64.exe** and confirm the path. This offline updater replaces the viewer in `%LOCALAPPDATA%\Programs\Preview`, keeps its local Explorer icon and saves a dated `.bak` beside it. It leaves your default apps and PDFs alone. To roll back, exit Preview, move the new executable aside and rename the backup to `Preview.exe`.
+          - **Portable copy** — Extract **Preview-Windows-x64.zip** to a separate folder and run **Preview.exe** alongside its DLLs. The portable viewer uses the project's standard icon. If using the previous portable build as **prev.exe**, keep that filename to retain its original instance channel.
+          - Both downloads are unsigned. Compare the files with **SHA256SUMS.txt** before installing. This is a prerelease. As in upstream prev, PDF edits are saved in place.
+
+          ### Verification
+
+          Tests used a Windows desktop with real PDF files, a shell open verb, a competing document window and a second viewer process. The competing window simulated an external reader taking back focus. QQ itself was not used.
+
+          [Windows build and activation checks](https://github.com/yszhengys/prev/actions/runs/51760555604/job/160014523580) · [Desktop regression checks](https://github.com/yszhengys/prev/actions/runs/51760555604/job/160014523340) · [Update and shell tests](https://github.com/yszhengys/prev/actions/runs/51762852824) · [Source](https://github.com/yszhengys/prev/tree/b5afd66a8fabde69c39b2a504aec9d7b8d12482c) · [Upstream prev](https://github.com/scrambletools/prev) · [AGPL-3.0-or-later](https://github.com/yszhengys/prev/blob/b5afd66a8fabde69c39b2a504aec9d7b8d12482c/LICENSE)
+
+          This update is Windows-only. The [Beta 1 Mac package](https://github.com/yszhengys/prev/releases/download/tabs-v2.5.0-beta.1/Prev-Tabs-macOS-arm64.dmg) is unchanged.
+          EOF
+          gh release create "$TAG" --repo "$GH_REPO" --target "$SOURCE" --prerelease \
+            --title 'Prev Tabs 2.5.0 Beta 2 for Windows' --notes-file NOTES.md \
+            dist/Preview-Update-x64.exe dist/Preview-Windows-x64.zip dist/SHA256SUMS.txt
+      - name: Compare each public download with the tested file
+        run: |
+          set -euo pipefail
+          for file in Preview-Update-x64.exe Preview-Windows-x64.zip SHA256SUMS.txt; do
+            url="https://github.com/$GH_REPO/releases/download/$TAG/$file"
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$url" --output verified
+            cmp "dist/$file" verified
+            echo "Verified public download $file"
+          done
