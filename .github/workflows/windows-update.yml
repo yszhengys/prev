@@ -13,8 +13,8 @@ permissions:
 
 env:
   GH_REPO: ${{ github.repository }}
-  BUILD_RUN: ''
-  BUILD_SHA: ''
+  BUILD_RUN: '51760555604'
+  BUILD_SHA: 'f5a4c74711e08d476b62ddb3127d753f6e890d2d'
 
 jobs:
   update:
