@@ -1,0 +1,84 @@
+name: Publish native Mac Beta 3
+
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['.github/workflows/publish-native-mac.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'yszhengys/prev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: '12caa849d33ebb9a997877e1e35f09ff9d3540c4'
+      BUILD: '51922411796'
+      TAG: tabs-v2.5.0-beta.3
+    steps:
+      - name: Verify the completed build and select the tested artifacts
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/$BUILD" | jq -e --arg sha "$SOURCE" '
+            .head_sha == $sha and .head_branch == "feature/pdf-tabs" and
+            .path == ".github/workflows/mac-reader.yml" and .event == "push" and
+            .status == "completed" and .conclusion == "success"'
+          gh run download "$BUILD" --name Native-Mac-release --dir binary
+          gh run download "$BUILD" --name Mac-Window-Checks --dir shots
+          mkdir dist
+          cp binary/Prev-Tabs-macOS-universal.dmg dist/
+          echo 'a9b10528a9b2af9aa0d8241080f4f77255cf2ebfb43b8bb9bc2963f546f507c6  dist/Prev-Tabs-macOS-universal.dmg' | sha256sum --check
+          for name in Single Top Rail Left Dark Markup Search; do
+            cp "shots/$name.png" "dist/Prev-Tabs-$name.png"
+          done
+          (cd dist && sha256sum *.dmg *.png | tee SHA256SUMS.txt)
+      - name: Publish the verified universal application
+        run: |
+          set -euo pipefail
+          cat > NOTES.md <<'EOF'
+          ## Prev Tabs for macOS
+
+          [Download the universal disk image](https://github.com/yszhengys/prev/releases/download/tabs-v2.5.0-beta.3/Prev-Tabs-macOS-universal.dmg) · [Mac guide](https://github.com/yszhengys/prev/blob/12caa849d33ebb9a997877e1e35f09ff9d3540c4/macos/README.md) · [Windows Beta 2](https://github.com/yszhengys/prev/releases/tag/tabs-v2.5.0-beta.2)
+
+          Open the disk image and drag **Prev Tabs** to Applications. Quit any previous copy before replacing it. This independent app leaves Apple's Preview and your default file associations in place. The build requires macOS 13 or later and contains arm64 and x86_64 executables. It is ad hoc signed and has no Apple notarization. Gatekeeper may block the first launch.
+
+          ### Reading PDFs
+
+          - The new Mac reader uses AppKit and PDFKit. One document gets the full reading area. Opening a second PDF adds tabs below the native toolbar.
+          - Open multiple PDFs with Command-O or Command-T. Drag tabs to reorder, switch with Control-Tab and close a tab with Command-W.
+          - Choose **View → Tab Position → Left** for a compact rail. Hover to see filenames and reading positions. Move away to fold it back without resizing the page.
+          - Toggle page thumbnails with the sidebar button or the page-edge handle. Each tab has separate navigation, zoom, search and edit history.
+          - Search with Command-F. Press Shift-Command-A for markup, including highlights, drawings, shapes, notes and text boxes.
+
+          ### Saving and compatibility
+
+          Press Command-S to save edits to the current file or use **File → Export as PDF** to write a copy. Closing a tab with unsaved changes asks for confirmation. Use copies of important, protected or digitally signed documents during the beta.
+
+          **File → Open in Prev Tools** launches the bundled Rust and MuPDF editor, which has its own saving behavior. Images and Markdown use this editor too. Some Apple Preview features, including signature capture and Live Text, are outside this beta.
+
+          ### Verification
+
+          The [Mac checks](https://github.com/yszhengys/prev/actions/runs/51922411796) ran on macOS Tahoe on Intel. They exercised real PDFKit documents, tab switching, hover expansion, search, markup, save and export. The build checked both CPU architectures and verified the app signature again inside the mounted disk image. Apple Silicon was cross-compiled and has not been run on physical Apple Silicon hardware in these checks. The screenshots below use generated sample documents.
+
+          [Mac reader source](https://github.com/yszhengys/prev/tree/12caa849d33ebb9a997877e1e35f09ff9d3540c4/macos) · [Bundled editor source](https://github.com/yszhengys/prev/tree/0f6f8386013ec9753e70491479450b93fe86bbc6) · [Upstream prev](https://github.com/scrambletools/prev) · [AGPL-3.0-or-later](https://github.com/yszhengys/prev/blob/12caa849d33ebb9a997877e1e35f09ff9d3540c4/LICENSE)
+
+          ![Top tabs](https://github.com/yszhengys/prev/releases/download/tabs-v2.5.0-beta.3/Prev-Tabs-Top.png)
+          ![Expanded left tabs](https://github.com/yszhengys/prev/releases/download/tabs-v2.5.0-beta.3/Prev-Tabs-Left.png)
+          EOF
+          gh release create "$TAG" --repo "$GH_REPO" --target "$SOURCE" --prerelease \
+            --title 'Prev Tabs 2.5.0 Beta 3 for macOS' --notes-file NOTES.md dist/*
+      - name: Verify each public download without authentication
+        run: |
+          set -euo pipefail
+          for file in dist/*; do
+            name=$(basename "$file")
+            url="https://github.com/$GH_REPO/releases/download/$TAG/$name"
+            curl --fail --silent --show-error --location --retry 5 --retry-all-errors "$url" --output checked
+            cmp "$file" checked
+            echo "PASS Public download $name"
+          done
