@@ -222,7 +222,9 @@ final class Reader: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbar
         empty.material = .underWindowBackground
         empty.state = .active
         documentArea.addSubview(empty)
-        let icon = NSImageView(image: NSApp.applicationIconImage)
+        // Read our own resource without waiting for the system icon service.
+        let appIcon = Bundle.main.url(forResource: "prev", withExtension: "icns").flatMap { NSImage(contentsOf: $0) }
+        let icon = NSImageView(image: appIcon ?? symbol("doc.richtext", "Prev Tabs", size: 90))
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.widthAnchor.constraint(equalToConstant: 104).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 104).isActive = true
