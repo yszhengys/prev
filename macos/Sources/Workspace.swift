@@ -200,10 +200,24 @@ final class Reader: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbar
         pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
             guard let self = self, event.window === self.window, let t = self.current else { return event }
             let p = self.documentArea.convert(event.locationInWindow, from: nil)
-            if event.type == .leftMouseDown, self.overlay, self.showingSidebar,
-               self.documentArea.bounds.contains(p), !self.handle.frame.contains(self.paper.view.convert(event.locationInWindow, from: nil)),
-               !self.pane.view.bounds.contains(self.pane.view.convert(event.locationInWindow, from: nil)),
-               !self.strip.bounds.contains(self.strip.convert(event.locationInWindow, from: nil)) {
+            let inStrip = !self.strip.isHidden && self.strip.bounds.contains(self.strip.convert(event.locationInWindow, from: nil))
+            let inPane = self.showingSidebar && self.sidebarContainer.bounds.contains(
+                self.sidebarContainer.convert(event.locationInWindow, from: nil))
+            if inStrip || self.handle.frame.contains(self.paper.view.convert(event.locationInWindow, from: nil)) { return event }
+            if inPane {
+                // In a narrow window the sidebar lives above the PDF. Let
+                // PDFKit handle the click before dismissing the overlay.
+                if self.overlay, t.sidebar == .thumbnails, event.type == .leftMouseDown {
+                    let page = t.index
+                    DispatchQueue.main.async { [weak self, weak t] in
+                        guard let self = self, let t = t, self.current === t, self.overlay,
+                              t.sidebar == .thumbnails, t.index != page else { return }
+                        self.setSidebar(.hidden)
+                    }
+                }
+                return event
+            }
+            if event.type == .leftMouseDown, self.overlay, self.showingSidebar, self.documentArea.bounds.contains(p) {
                 self.setSidebar(.hidden)
                 return nil
             }

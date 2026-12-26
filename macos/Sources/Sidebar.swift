@@ -59,7 +59,18 @@ extension Reader {
         }
         let thumbs = t.sidebar == .thumbnails
         if thumbs {
-            if thumbnails.pdfView !== t.view { thumbnails.pdfView = t.view }
+            if thumbnails.pdfView !== t.view {
+                thumbnails.pdfView = t.view
+                // Reattaching an existing PDFView does not change its page, so
+                // PDFKit otherwise leaves the thumbnail list at the beginning.
+                DispatchQueue.main.async { [weak self, weak t] in
+                    guard let self = self, let t = t, self.current === t,
+                          self.thumbnails.pdfView === t.view, let page = t.view.currentPage,
+                          self.thumbnails.selectedPages?.first !== page else { return }
+                    self.thumbnails.layoutSubtreeIfNeeded()
+                    NotificationCenter.default.post(name: .PDFViewPageChanged, object: t.view)
+                }
+            }
         } else { thumbnails.pdfView = nil }
         thumbnails.isHidden = !thumbs
         sidebarCaption.isHidden = thumbs

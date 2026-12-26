@@ -45,7 +45,7 @@ jobs:
           python3 - <<'PY'
           import base64, pathlib, subprocess
           for p in sorted(pathlib.Path('build/mac/screens').glob('*.png')):
-              subprocess.run(['sips','-Z','1024','-s','format','jpeg','-s','formatOptions','81',str(p),'--out','/tmp/shot.jpg'],check=True)
+              subprocess.run(['sips','-Z','1024','-s','format','jpeg','-s','formatOptions','81',str(p),'--out','/tmp/shot.jpg'],check=True,stdout=subprocess.DEVNULL)
               b = base64.b64encode(pathlib.Path('/tmp/shot.jpg').read_bytes()).decode()
               for i in range(0,len(b),3000):
                   print('READER-'+p.stem, b[i:i+3000])

@@ -122,7 +122,12 @@ func runTests(_ reader: Reader) {
         shot(reader,"Single",folder)
         reader.open([files[1],files[2]])
         check(reader.tabs.count == 3 && reader.current?.url == files[2].resolvingSymlinksInPath(), "Multiple documents share a single host")
-        reader.open([files[0]])
+        reader.window.orderOut(nil)
+        wait(0.15)
+        check(!reader.window.isVisible, "Window can leave the screen")
+        reader.application(NSApp, open:[files[0]])
+        wait(0.2)
+        check(reader.window.isVisible && !reader.window.isMiniaturized, "External file request restores the window")
         check(reader.current === original && reader.tabs.count == 3, "Finder reopens a tab without duplication")
         reader.adjustZoom(.actual)
         original.move(5)
@@ -138,6 +143,7 @@ func runTests(_ reader: Reader) {
         wait(0.4)
         check(original.index == 5 && abs(original.view.scaleFactor-1)<0.002, "Independent page and zoom after switching")
         check(reader.showingSidebar && next.sidebar == .hidden, "Independent thumbnail visibility")
+        check(reader.thumbnails.selectedPages?.first === original.view.currentPage, "Active thumbnail restored with its tab")
         reader.setPosition(left:true)
         wait(0.4)
         let pageSize = original.view.frame
@@ -154,6 +160,10 @@ func runTests(_ reader: Reader) {
         reader.handle.performClick(nil)
         wait(0.2)
         check(reader.showingSidebar && reader.thumbnails.pdfView === original.view, "Edge handle restores thumbnails")
+        check(reader.thumbnails.selectedPages?.first === original.view.currentPage, "Reopened thumbnails select the current page")
+        reader.window.appearance = NSAppearance(named: .darkAqua)
+        shot(reader,"Dark",folder)
+        reader.window.appearance = nil
         reader.setPosition(left:false)
         let list = reader.strip.list
         func pointer(_ type: NSEvent.EventType, at i: Int) -> NSEvent {
@@ -222,6 +232,30 @@ func runTests(_ reader: Reader) {
         check(reader.overlay && reader.showingSidebar && reader.sidebarContainer.superview === reader.paper.view,"Narrow sidebar uses an overlay")
         shot(reader,"Narrow",folder)
         check(reader.escape() && !reader.showingSidebar,"Escape closes narrow overlay")
+        original.move(0)
+        wait(0.25)
+        reader.setSidebar(.thumbnails)
+        wait(0.4)
+        let thumbs = reader.thumbnails
+        let second = thumbs.convert(NSPoint(x: thumbs.bounds.midX, y: thumbs.isFlipped ? 300 : thumbs.bounds.height - 300), to:nil)
+        func click(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with:type,location:second,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                windowNumber:reader.window.windowNumber, context:nil, eventNumber:0, clickCount:1, pressure:1)!
+        }
+        NSApp.postEvent(click(.leftMouseUp), atStart:true)
+        NSApp.sendEvent(click(.leftMouseDown))
+        wait(0.5)
+        check(original.index == 1, "Narrow overlay delivers a mouse click to the second thumbnail")
+        check(!reader.showingSidebar, "Selecting a different thumbnail retracts the narrow overlay")
+        let future = Date(timeIntervalSinceNow: 120)
+        try! FileManager.default.setAttributes([.modificationDate:future], ofItemAtPath:original.url.path)
+        let external = try! Data(contentsOf:original.url)
+        do {
+            try original.write(to:original.url)
+            check(false,"Refuse an external write conflict")
+        } catch {
+            check(external == (try! Data(contentsOf:original.url)), "External changes are protected from overwrite")
+        }
         reader.close(original)
         check(reader.tabs.count == 2 && reader.current !== original, "Close a single tab")
         check(reader.closeAll() && reader.tabs.isEmpty,"Close all and return to the open screen")

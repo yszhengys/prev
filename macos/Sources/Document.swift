@@ -44,7 +44,8 @@ struct Change {
 }
 
 func fileStamp(_ url: URL) -> Date? {
-    try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    // Retained URLs can cache resource values across an external edit.
+    (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
 }
 
 final class ReaderTab: NSObject, PDFDocumentDelegate {

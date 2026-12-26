@@ -4,7 +4,11 @@
 
 Open several PDFs in one desktop window. Use the strip above the page or a left rail that expands on hover. A separate control opens and closes the current document's thumbnails.
 
-**[Download the macOS and Windows builds](https://github.com/yszhengys/prev/releases)** · [Installation and shortcuts](docs/Prev-Tabs.md) · [Desktop checks](https://github.com/yszhengys/prev/actions/workflows/desktop-tabs.yml)
+**[macOS universal](https://github.com/yszhengys/prev/releases/tag/tabs-v2.5.0-beta.3)** · **[Windows x64](https://github.com/yszhengys/prev/releases/tag/tabs-v2.5.0-beta.2)** · [Installation and shortcuts](docs/Prev-Tabs.md)
+
+The [Mac reader](macos/README.md) uses AppKit and PDFKit for native document navigation, search and markup. Its toolbar is customizable. The tab strip appears when you open a second PDF. Use **View → Tab Position → Left** for the retractable side rail.
+
+[Mac checks](https://github.com/yszhengys/prev/actions/workflows/mac-reader.yml) · [Desktop checks](https://github.com/yszhengys/prev/actions/workflows/desktop-tabs.yml)
 
 This is a community fork of [scrambletools/prev](https://github.com/scrambletools/prev). Tab development lives on [feature/pdf-tabs](https://github.com/yszhengys/prev/tree/feature/pdf-tabs). The upstream overview and installation instructions follow below.
 
