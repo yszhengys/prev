@@ -365,10 +365,10 @@ final class Reader: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbar
     func updateTitle() {
         guard let t = current else {
             window.title = "Prev Tabs"; window.subtitle = ""; window.isDocumentEdited = false
-            window.representedURL = nil
             return
         }
-        if window.representedURL != t.url { window.representedURL = t.url }
+        // Title and subtitle are sufficient here. Creating a document proxy
+        // blocks the first open on machines still starting IconServices.
         window.title = t.name
         window.subtitle = t.pageLabel
         window.isDocumentEdited = t.dirty

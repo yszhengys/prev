@@ -85,7 +85,7 @@ private func shot(_ reader: Reader, _ name: String, _ folder: URL) {
 }
 
 func runTests(_ reader: Reader) {
-    DispatchQueue.main.async {
+    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in
         print("RUN open test documents")
         fflush(stdout)
         let parent = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/mac")
