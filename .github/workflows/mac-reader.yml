@@ -30,4 +30,5 @@ jobs:
           swiftc --version
           echo "SDK $(xcrun --show-sdk-version)"
           bash macos/prepare-engine.sh
-          swift -e 'import AppKit; import PDFKit; let app = NSApplication.shared; let view = PDFView(frame: NSRect(x: 0, y: 0, width: 600, height: 760)); print("PASS PDFKit and AppKit", view.frame, NSScreen.screens.count)'
+      - name: Check the native document sources
+        run: swiftc -swift-version 5 -target x86_64-apple-macos13.0 -typecheck macos/Sources/*.swift
