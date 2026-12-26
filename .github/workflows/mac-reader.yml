@@ -1,0 +1,33 @@
+name: Native Mac reader
+
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['macos/**', '.github/workflows/mac-reader.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: macos-15-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select the most recent installed SDK
+        run: |
+          echo "OS $(sw_vers -productVersion)"
+          echo "CPU $(uname -m)"
+          ls -d /Applications/Xcode*.app
+          latest=$(python3 -c "import glob,re; print(max((x for x in glob.glob('/Applications/Xcode_*.app') if 'beta' not in x.lower()),key=lambda x:tuple(map(int,re.findall(r'[0-9]+',x)))))")
+          echo "DEVELOPER_DIR=$latest/Contents/Developer" >> "$GITHUB_ENV"
+      - name: Verify AppKit, PDFKit and the universal prev engine
+        run: |
+          xcodebuild -version
+          swiftc --version
+          echo "SDK $(xcrun --show-sdk-version)"
+          bash macos/prepare-engine.sh
+          swift -e 'import AppKit; import PDFKit; let app = NSApplication.shared; let view = PDFView(frame: NSRect(x: 0, y: 0, width: 600, height: 760)); print("PASS PDFKit and AppKit", view.frame, NSScreen.screens.count)'
