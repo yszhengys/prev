@@ -86,6 +86,8 @@ private func shot(_ reader: Reader, _ name: String, _ folder: URL) {
 
 func runTests(_ reader: Reader) {
     DispatchQueue.main.async {
+        print("RUN open test documents")
+        fflush(stdout)
         let parent = URL(fileURLWithPath: FileManager.default.currentDirectoryPath).appendingPathComponent("build/mac")
         let folder = parent.appendingPathComponent("screens")
         try! FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)

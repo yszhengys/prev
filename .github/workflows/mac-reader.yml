@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   native:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -30,11 +30,15 @@ jobs:
           swiftc --version
           echo "SDK $(xcrun --show-sdk-version)"
           bash macos/prepare-engine.sh
+      - name: Compile the native test app
+        run: bash macos/test.sh compile
+      - name: Exercise the native app and take screenshots of test documents
+        timeout-minutes: 3
+        run: bash macos/test.sh exercise
       - name: Build and sign the universal application
         run: bash macos/build.sh
-      - name: Exercise the reader and take screenshots of test documents
-        timeout-minutes: 5
-        run: bash macos/test.sh
+      - name: Launch the packaged reader and send a second file request
+        run: bash macos/test.sh launch
       - name: Inspect the rendered interface
         if: always()
         run: |
