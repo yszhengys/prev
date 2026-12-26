@@ -39,6 +39,26 @@ extension Reader {
         sidebarCaption.font = .systemFont(ofSize: 12, weight: .semibold)
         sidebarContainer.addSubview(sidebarCaption)
     }
+    // Only use a native item index when the collection has exactly one
+    // item per PDF page. Other layouts retain normal PDFKit navigation.
+    func thumbnailIndex(at location: NSPoint, in tab: ReaderTab) -> Int? {
+        guard let host = thumbnails.superview, thumbnails.pdfView === tab.view else { return nil }
+        var node = thumbnails.hitTest(host.convert(location, from: nil))
+        while let view = node, view !== thumbnails {
+            let point = view.convert(location, from: nil)
+            if let grid = view as? NSCollectionView, grid.numberOfSections == 1,
+               grid.numberOfItems(inSection: 0) == tab.pdf.pageCount,
+               let item = grid.indexPathForItem(at: point) {
+                return item.item
+            }
+            if let list = view as? NSTableView, list.numberOfRows == tab.pdf.pageCount {
+                let row = list.row(at: point)
+                if row >= 0 { return row }
+            }
+            node = view.superview
+        }
+        return nil
+    }
     func layoutSidebar() {
         guard showingSidebar else { return }
         let bounds = sidebarContainer.bounds

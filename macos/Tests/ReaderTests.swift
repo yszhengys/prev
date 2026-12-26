@@ -244,7 +244,13 @@ func runTests(_ reader: Reader) {
         }
         let content = reader.window.contentView!
         let hit = content.hitTest(content.superview!.convert(second,from:nil))
-        print("HIT",second,thumbs.bounds,thumbs.isFlipped,original.index, String(describing:hit))
+        var path = [String]()
+        var node = hit
+        while let item = node, item !== thumbs {
+            path.append(String(describing:type(of:item)))
+            node = item.superview
+        }
+        print("HIT", second, path, reader.thumbnailIndex(at: second, in: original) ?? -1)
         check(hit?.isDescendant(of:thumbs) == true, "Mouse target belongs to the thumbnail view")
         check(original.index == 0, "Thumbnail test starts on page one")
         let down = reader.filterPointer(click(.leftMouseDown))
@@ -253,6 +259,7 @@ func runTests(_ reader: Reader) {
         // status. Deliver the event to the actual AppKit hit-tested view.
         NSApp.postEvent(click(.leftMouseUp), atStart:true)
         hit!.mouseDown(with:down!)
+        if let up = reader.filterPointer(click(.leftMouseUp)) { hit!.mouseUp(with:up) }
         wait(0.5)
         print("PICK",original.index,reader.showingSidebar,thumbs.selectedPages?.count ?? -1)
         check(original.index == 1, "Narrow overlay delivers a mouse click to the second thumbnail")

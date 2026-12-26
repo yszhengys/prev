@@ -228,10 +228,14 @@ final class Reader: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbar
             // PDFKit handle the click before dismissing the overlay.
             if self.overlay, t.sidebar == .thumbnails, event.type == .leftMouseDown {
                 let page = t.index
+                let picked = thumbnailIndex(at: event.locationInWindow, in: t)
                 DispatchQueue.main.async { [weak self, weak t] in
-                    guard let self = self, let t = t, self.current === t, self.overlay,
-                          t.sidebar == .thumbnails, t.index != page else { return }
-                    self.setSidebar(.hidden)
+                    guard let self = self, let t = t, self.current === t,
+                          self.overlay, t.sidebar == .thumbnails else { return }
+                    // A click in an inactive window may select the window
+                    // without navigating. Honor the picked page in that case.
+                    if let picked = picked, t.index == page, page != picked { t.move(picked) }
+                    if picked != nil || t.index != page { self.setSidebar(.hidden) }
                 }
             }
             return event
