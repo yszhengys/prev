@@ -177,7 +177,7 @@ final class TabList: DropView {
         }
     }
 
-    @objc func view(_ view: NSView, stringForToolTip tag: NSToolTipTag, point: NSPoint,
+    @objc func view(_ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
                     userData data: UnsafeMutableRawPointer?) -> String {
         guard let i = index(at: point) else { return "" }
         return tabs[i].url.path

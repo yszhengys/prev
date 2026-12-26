@@ -74,7 +74,7 @@ extension Reader {
             item.image = symbol("sidebar.left", "Sidebar")
             item.toolTip = "Show or Hide Sidebar"
             item.showsIndicator = true
-            item.itemMenu = sidebarMenu()
+            item.menu = sidebarMenu()
             item.target = self
             item.action = #selector(toggleSidebar)
             item.autovalidates = false
@@ -93,7 +93,7 @@ extension Reader {
             item.image = symbol("highlighter", "Highlight")
             item.toolTip = "Highlight Selection"
             item.showsIndicator = true
-            item.itemMenu = colors()
+            item.menu = colors()
             item.target = self
             item.action = #selector(highlight)
             item.autovalidates = false
