@@ -141,7 +141,7 @@ extension Reader {
         for bar in [markupBar, findBar] {
             bar.material = .headerView
             bar.blendingMode = .withinWindow
-            bar.state = .followsWindowActive
+            bar.state = .followsWindowActiveState
             paper.view.addSubview(bar)
         }
         markupStack.orientation = .horizontal

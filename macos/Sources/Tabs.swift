@@ -10,7 +10,7 @@ func symbol(_ name: String, _ title: String, size: CGFloat = 14) -> NSImage {
 func iconButton(_ image: String, _ title: String, _ target: AnyObject?, _ action: Selector) -> NSButton {
     let button = NSButton(image: symbol(image, title), target: target, action: action)
     button.isBordered = false
-    button.bezelStyle = .toolbar
+    button.bezelStyle = .texturedRounded
     button.imagePosition = .imageOnly
     button.setAccessibilityLabel(title)
     button.toolTip = title
@@ -64,13 +64,13 @@ final class TabStrip: NSVisualEffectView {
         super.init(frame: .zero)
         material = .titlebar
         blendingMode = .withinWindow
-        state = .followsWindowActive
+        state = .followsWindowActiveState
         wantsLayer = true
         layer?.masksToBounds = false
         scroll.documentView = list
         scroll.drawsBackground = false
         scroll.automaticallyAdjustsContentInsets = false
-        scroll.contentInsets = .init()
+        scroll.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.verticalScrollElasticity = .none

@@ -30,5 +30,32 @@ jobs:
           swiftc --version
           echo "SDK $(xcrun --show-sdk-version)"
           bash macos/prepare-engine.sh
-      - name: Check the native document sources
-        run: swiftc -swift-version 5 -target x86_64-apple-macos13.0 -typecheck macos/Sources/*.swift
+      - name: Build and sign the universal application
+        run: bash macos/build.sh
+      - name: Exercise the reader and take screenshots of test documents
+        timeout-minutes: 5
+        run: bash macos/test.sh
+      - name: Inspect the rendered interface
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import base64, pathlib, subprocess
+          for p in sorted(pathlib.Path('build/mac/screens').glob('*.png')):
+              subprocess.run(['sips','-Z','1024','-s','format','jpeg','-s','formatOptions','81',str(p),'--out','/tmp/shot.jpg'],check=True)
+              b = base64.b64encode(pathlib.Path('/tmp/shot.jpg').read_bytes()).decode()
+              for i in range(0,len(b),3000):
+                  print('READER-'+p.stem, b[i:i+3000])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Mac-Window-Checks
+          path: build/mac/screens/*.png
+          if-no-files-found: ignore
+      - name: Create and mount the Mac disk image
+        run: bash macos/disk.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Native-Mac-release
+          path: packages/Prev-Tabs-macOS-universal.dmg
+          if-no-files-found: error

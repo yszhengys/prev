@@ -13,7 +13,7 @@ extension Reader {
         pane.view.addSubview(sidebarContainer)
         sidebarContainer.material = .sidebar
         sidebarContainer.blendingMode = .withinWindow
-        sidebarContainer.state = .followsWindowActive
+        sidebarContainer.state = .followsWindowActiveState
         sidebarContainer.autoresizingMask = [.width, .height]
         sidebarContainer.addSubview(thumbnails)
         thumbnails.backgroundColor = .clear
