@@ -75,6 +75,21 @@ private func fixture(_ url: URL, title: String, hue: CGFloat) {
 private func shot(_ reader: Reader, _ name: String, _ folder: URL) {
     wait(0.42)
     reader.window.displayIfNeeded()
+    let path = folder.appendingPathComponent(name+".png")
+    // PDFKit presents tiled layers that are absent from NSView's print cache.
+    // Capture only our test window, never a full screen or another app.
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+    capture.arguments = ["-x", "-o", "-l", String(reader.window.windowNumber), path.path]
+    do {
+        try capture.run()
+        capture.waitUntilExit()
+        if capture.terminationStatus == 0 && FileManager.default.fileExists(atPath: path.path) {
+            print("WINDOW", name, reader.window.isKeyWindow, reader.window.isVisible)
+            return
+        }
+    } catch { print(error.localizedDescription) }
+    print("LAYER CACHE", name)
     let view = reader.window.contentView!.superview ?? reader.root
     let rect = view.bounds
     guard let rep = view.bitmapImageRepForCachingDisplay(in: rect) else { return }
@@ -140,8 +155,17 @@ func runTests(_ reader: Reader) {
         wait(0.2)
         check(reader.showingSidebar && reader.thumbnails.pdfView === original.view, "Edge handle restores thumbnails")
         reader.setPosition(left:false)
-        reader.moveTab(0,2)
-        check(reader.tabs[2] === original && reader.current === original,"Reorder retains active document")
+        let list = reader.strip.list
+        func pointer(_ type: NSEvent.EventType, at i: Int) -> NSEvent {
+            let r = list.box(i)
+            let point = list.convert(NSPoint(x:r.midX, y:r.midY), to:nil)
+            return NSEvent.mouseEvent(with:type, location:point, modifierFlags:[], timestamp:ProcessInfo.processInfo.systemUptime,
+                windowNumber:reader.window.windowNumber, context:nil, eventNumber:0, clickCount:1, pressure:1)!
+        }
+        list.mouseDown(with:pointer(.leftMouseDown, at:0))
+        list.mouseDragged(with:pointer(.leftMouseDragged, at:2))
+        list.mouseUp(with:pointer(.leftMouseUp, at:2))
+        check(reader.tabs[2] === original && reader.current === original,"Mouse drag retains active document")
         reader.perform(.bookmark)
         reader.setSidebar(.bookmarks)
         check(reader.rows.count == 1, "Bookmark sidebar")
@@ -175,10 +199,15 @@ func runTests(_ reader: Reader) {
         reader.setTool(.box)
         original.canvas.apply(points:[NSPoint(x:45,y:95),NSPoint(x:351,y:190)],page:page,tab:original)
         check(page.annotations.count == 2,"Shape markup")
+        original.move(1)
+        wait(0.25)
+        let rotated = original.view.currentPage!
+        check(rotated !== page, "Reading a different page from the marked page")
+        let before = rotated.rotation
         reader.perform(.rotateRight)
-        check(page.rotation == 90,"Rotation")
+        check(rotated.rotation == (before+90)%360 && page.rotation == 0,"Rotate only the visible page")
         reader.perform(.undo)
-        check(page.rotation == 0,"Undo rotation")
+        check(rotated.rotation == before,"Undo rotation")
         let untouched = try! Data(contentsOf:original.url)
         let output = parent.appendingPathComponent("Exported.pdf")
         try! original.write(to:output)
