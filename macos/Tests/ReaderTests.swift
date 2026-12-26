@@ -242,9 +242,19 @@ func runTests(_ reader: Reader) {
             NSEvent.mouseEvent(with:type,location:second,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
                 windowNumber:reader.window.windowNumber, context:nil, eventNumber:0, clickCount:1, pressure:1)!
         }
+        let content = reader.window.contentView!
+        let hit = content.hitTest(content.superview!.convert(second,from:nil))
+        print("HIT",second,thumbs.bounds,thumbs.isFlipped,original.index, String(describing:hit))
+        check(hit?.isDescendant(of:thumbs) == true, "Mouse target belongs to the thumbnail view")
+        check(original.index == 0, "Thumbnail test starts on page one")
+        let down = reader.filterPointer(click(.leftMouseDown))
+        check(down != nil && reader.showingSidebar, "Thumbnail click passes through the document overlay")
+        // The hosted runner does not give a command-line test process key
+        // status. Deliver the event to the actual AppKit hit-tested view.
         NSApp.postEvent(click(.leftMouseUp), atStart:true)
-        NSApp.sendEvent(click(.leftMouseDown))
+        hit!.mouseDown(with:down!)
         wait(0.5)
+        print("PICK",original.index,reader.showingSidebar,thumbs.selectedPages?.count ?? -1)
         check(original.index == 1, "Narrow overlay delivers a mouse click to the second thumbnail")
         check(!reader.showingSidebar, "Selecting a different thumbnail retracts the narrow overlay")
         let future = Date(timeIntervalSinceNow: 120)

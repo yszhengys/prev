@@ -3,6 +3,18 @@ import PDFKit
 import UniformTypeIdentifiers
 import QuartzCore
 
+final class SidebarHandle: NSButton {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        refreshAppearance()
+    }
+    func refreshAppearance() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.9).cgColor
+        }
+    }
+}
+
 final class Surface: DropView {
     var onResize: (() -> Void)?
     override func resizeSubviews(withOldSize oldSize: NSSize) { onResize?() }
@@ -23,7 +35,7 @@ final class Reader: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbar
     lazy var sideItem = NSSplitViewItem(sidebarWithViewController: pane)
     let strip = TabStrip()
     let railEdge = NSBox()
-    let handle = NSButton()
+    let handle = SidebarHandle()
     let documentArea = DropView()
     let empty = NSVisualEffectView()
     let thumbnails = PDFThumbnailView()
@@ -198,38 +210,43 @@ final class Reader: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbar
             return event
         }
         pointerMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
-            guard let self = self, event.window === self.window, let t = self.current else { return event }
-            let p = self.documentArea.convert(event.locationInWindow, from: nil)
-            let inStrip = !self.strip.isHidden && self.strip.bounds.contains(self.strip.convert(event.locationInWindow, from: nil))
-            let inPane = self.showingSidebar && self.sidebarContainer.bounds.contains(
-                self.sidebarContainer.convert(event.locationInWindow, from: nil))
-            if inStrip || self.handle.frame.contains(self.paper.view.convert(event.locationInWindow, from: nil)) { return event }
-            if inPane {
-                // In a narrow window the sidebar lives above the PDF. Let
-                // PDFKit handle the click before dismissing the overlay.
-                if self.overlay, t.sidebar == .thumbnails, event.type == .leftMouseDown {
-                    let page = t.index
-                    DispatchQueue.main.async { [weak self, weak t] in
-                        guard let self = self, let t = t, self.current === t, self.overlay,
-                              t.sidebar == .thumbnails, t.index != page else { return }
-                        self.setSidebar(.hidden)
-                    }
-                }
-                return event
-            }
-            if event.type == .leftMouseDown, self.overlay, self.showingSidebar, self.documentArea.bounds.contains(p) {
-                self.setSidebar(.hidden)
-                return nil
-            }
-            if event.type == .leftMouseUp, t.tool.usesSelection, self.documentArea.bounds.contains(p) {
+            guard let self = self else { return event }
+            return self.filterPointer(event)
+        }
+        refreshAll()
+    }
+
+    func filterPointer(_ event: NSEvent) -> NSEvent? {
+        guard event.window === window, let t = current else { return event }
+        let p = self.documentArea.convert(event.locationInWindow, from: nil)
+        let inStrip = !self.strip.isHidden && self.strip.bounds.contains(self.strip.convert(event.locationInWindow, from: nil))
+        let inPane = self.showingSidebar && self.sidebarContainer.bounds.contains(
+            self.sidebarContainer.convert(event.locationInWindow, from: nil))
+        if inStrip || self.handle.frame.contains(self.paper.view.convert(event.locationInWindow, from: nil)) { return event }
+        if inPane {
+            // In a narrow window the sidebar lives above the PDF. Let
+            // PDFKit handle the click before dismissing the overlay.
+            if self.overlay, t.sidebar == .thumbnails, event.type == .leftMouseDown {
+                let page = t.index
                 DispatchQueue.main.async { [weak self, weak t] in
-                    guard let t = t, self?.current === t, t.tool.usesSelection else { return }
-                    _ = t.markup(t.tool)
+                    guard let self = self, let t = t, self.current === t, self.overlay,
+                          t.sidebar == .thumbnails, t.index != page else { return }
+                    self.setSidebar(.hidden)
                 }
             }
             return event
         }
-        refreshAll()
+        if event.type == .leftMouseDown, self.overlay, self.showingSidebar, self.documentArea.bounds.contains(p) {
+            self.setSidebar(.hidden)
+            return nil
+        }
+        if event.type == .leftMouseUp, t.tool.usesSelection, self.documentArea.bounds.contains(p) {
+            DispatchQueue.main.async { [weak self, weak t] in
+                guard let t = t, self?.current === t, t.tool.usesSelection else { return }
+                _ = t.markup(t.tool)
+            }
+        }
+        return event
     }
 
     func installEmpty() {
@@ -352,7 +369,7 @@ final class Reader: NSObject, NSApplicationDelegate, NSWindowDelegate, NSToolbar
         handle.frame = NSRect(x: offset-2, y: documentArea.frame.midY-21, width: 15, height: 42)
         handle.image = symbol(showingSidebar ? "chevron.compact.left" : "chevron.compact.right", "Toggle Sidebar", size: 12)
         handle.contentTintColor = .secondaryLabelColor
-        handle.layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.9).cgColor
+        handle.refreshAppearance()
         handle.toolTip = showingSidebar ? "Hide Sidebar" : "Show Thumbnails"
         handle.isHidden = current == nil
         if let t = current, t.view.superview === documentArea {
