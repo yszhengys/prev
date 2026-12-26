@@ -1,0 +1,39 @@
+name: Mac platform checks
+
+on:
+  push:
+    branches: [feature/pdf-tabs]
+    paths: ['.github/workflows/mac-platforms.yml', 'macos/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: contains(github.event.head_commit.message, '[platforms]') || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-26-intel, macos-15]
+    runs-on: ${{ matrix.host }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check native AppKit reading and markup
+        run: |
+          echo "CPU $(uname -m)"
+          echo "OS $(sw_vers -productVersion)"
+          xcodebuild -version
+          mkdir -p build/mac
+          xcrun swiftc -D READER_TEST -swift-version 5 -target "$(uname -m)-apple-macos13.0" \
+            -whole-module-optimization -module-name ReaderTests macos/Sources/*.swift macos/Tests/*.swift -o build/mac/Tests
+          build/mac/Tests
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Reader-on-${{ matrix.host }}
+          path: build/mac/screens/*.png
+          if-no-files-found: ignore
